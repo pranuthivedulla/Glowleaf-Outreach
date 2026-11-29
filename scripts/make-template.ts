@@ -65,6 +65,7 @@ const DEMO_CREATORS: Row[] = [
   ["CR-005", "Rhea Menon", "rhea@example.com", "skincare", 10000, 12000],
   ["CR-006", "Kabir Shetty", "kabir@example.com", "fitness", 7000, 9000],
   ["CR-007", "Tara Nair", "tara@example.com", "haircare", 9500, 11000],
+  ["CR-008", "Imran Qureshi", "imran@example.com", "skincare", 8500, 10000],
 ];
 
 const DEMO_INVITES: Row[] = [
@@ -75,6 +76,7 @@ const DEMO_INVITES: Row[] = [
   ["INV-005", "CR-005", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
   ["INV-006", "CR-006", "Vitamin C serum launch", "2 stories", future(21), MANAGER],
   ["INV-007", "CR-007", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
+  ["INV-008", "CR-008", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
 ];
 
 const DEMO_REPLIES: Row[] = [
@@ -94,6 +96,9 @@ const DEMO_REPLIES: Row[] = [
   // C8: INV-006 never replies. One reminder, then NO_RESPONSE.
   // C9: opt-out.
   ["INV-007", "Please remove me from this list, don't email me again.", 11],
+  // The stall: asks within the max, is proposed that fee, and then goes quiet. The cutoff
+  // closes it, so one silent creator cannot hold up the summary.
+  ["INV-008", "Sure, I can do it for 10000.", 12],
 ];
 
 async function main() {

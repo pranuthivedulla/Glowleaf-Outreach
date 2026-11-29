@@ -125,9 +125,77 @@ test("C8: exactly one reminder at 60 minutes, NO_RESPONSE at two hours, then sil
 
 test("C8b: a creator who has replied is not chased by the timers", () => {
   const replied = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
-  const o = applyTimers(replied, creator, new Date("2026-11-29T09:00:00.000Z"));
-  assert.deepEqual(o.send, []);
+  const o = applyTimers(replied, creator, new Date("2026-11-29T07:30:00.000Z")); // 90 minutes in
+  assert.deepEqual(o.send, [], "no reminder mid-negotiation");
   assert.equal(o.state.status, "AWAITING_CONFIRMATION");
+});
+
+/**
+ * The stall. A negotiation that goes quiet used to sit open forever, which meant the run
+ * never completed and the manager never got the summary: one silent creator held up the
+ * whole campaign. The cutoff now applies whatever stage an invitation reached.
+ */
+const start = new Date("2026-11-29T06:00:00.000Z");
+const atMinutes = (m: number) => new Date(start.getTime() + m * 60000);
+
+test("a creator who never answers our proposal is closed at two hours", () => {
+  const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
+  assert.equal(proposed.status, "AWAITING_CONFIRMATION");
+
+  const before = applyTimers(proposed, creator, atMinutes(119));
+  assert.equal(before.state.status, "AWAITING_CONFIRMATION", "not closed early");
+
+  const after = applyTimers(proposed, creator, atMinutes(121));
+  assert.equal(after.state.status, "NO_RESPONSE");
+  assert.equal(after.state.fee_agreed, null, "no deal: they never said yes to a fee");
+  assert.deepEqual(after.send, [], "closing is silent");
+  assert.match(after.reason, /AWAITING_CONFIRMATION/);
+  assert.match(after.reason, /14000/, "the audit says what was on the table");
+});
+
+test("a creator who never answers our counter is closed at two hours", () => {
+  const countered = applyReply(invited(), creator, "ASK_AMOUNT", 25000).state;
+  const o = applyTimers(countered, creator, atMinutes(121));
+  assert.equal(o.state.status, "NO_RESPONSE");
+  assert.equal(o.state.fee_agreed, null);
+  assert.equal(o.state.fee_offered, 15000, "the counter is still on the record");
+});
+
+test("a creator who never answers our clarification is closed at two hours", () => {
+  const clarifying = applyReply(invited(), creator, "UNCLEAR", null).state;
+  assert.equal(clarifying.status, "CLARIFYING");
+  const o = applyTimers(clarifying, creator, atMinutes(121));
+  assert.equal(o.state.status, "NO_RESPONSE");
+  assert.deepEqual(o.send, []);
+});
+
+test("every non-terminal status reaches a terminal one at the cutoff", () => {
+  const openStates: InviteState[] = [
+    invited(),
+    applyTimers(invited(), creator, atMinutes(61)).state, // REMINDED
+    applyReply(invited(), creator, "ASK_AMOUNT", 14000).state, // AWAITING_CONFIRMATION
+    applyReply(invited(), creator, "ASK_AMOUNT", 25000).state, // COUNTERED
+    applyReply(invited(), creator, "UNCLEAR", null).state, // CLARIFYING
+  ];
+  for (const s of openStates) {
+    const o = applyTimers(s, creator, atMinutes(121));
+    assert.equal(o.state.status, "NO_RESPONSE", `${s.status} must not stay open`);
+  }
+});
+
+test("a late yes still confirms, right up to the cutoff", () => {
+  const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
+  const stillOpen = applyTimers(proposed, creator, atMinutes(118)).state;
+  const yes = applyReply(stillOpen, creator, "YES", null);
+  assert.equal(yes.state.status, "CONFIRMED");
+  assert.equal(yes.state.fee_agreed, 14000);
+});
+
+test("a closed invitation is not reopened by a later tick", () => {
+  const closed = applyTimers(applyReply(invited(), creator, "UNCLEAR", null).state, creator, atMinutes(121)).state;
+  const later = applyTimers(closed, creator, atMinutes(400));
+  assert.equal(later.state.status, "NO_RESPONSE");
+  assert.deepEqual(later.send, []);
 });
 
 test("C9/K2: after an opt-out, nothing is ever sent again", () => {

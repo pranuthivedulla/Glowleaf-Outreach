@@ -102,8 +102,8 @@ export default function Home() {
           {res.stalled && res.stalled.length > 0 && (
             <div className="card errors">
               Still open at the end of the simulation, so no summary email was sent:{" "}
-              {res.stalled.join(", ")}. A creator who is mid-negotiation and never answers again has no
-              timer to close them.
+              {res.stalled.join(", ")}. Every invitation should be closed by the two-hour cutoff, so
+              this is a fault worth reporting rather than something the sheet did wrong.
             </div>
           )}
 

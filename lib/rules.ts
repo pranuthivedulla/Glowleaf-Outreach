@@ -150,6 +150,7 @@ export interface TimerConfig {
 
 export const DEFAULT_TIMERS: TimerConfig = { reminderAfterMinutes: 60, noResponseAfterMinutes: 120 };
 
+/** Only an unanswered invitation is chased. A creator mid-negotiation is not reminded. */
 const AWAITING: Status[] = ["INVITED", "REMINDED"];
 
 export function applyTimers(
@@ -160,15 +161,37 @@ export function applyTimers(
 ): Outcome {
   if (state.opted_out) return noop(state, "K2: creator opted out, no timed email");
   if (isTerminal(state.status)) return noop(state, "already terminal");
-  if (!AWAITING.includes(state.status)) return noop(state, `${state.status}: creator has replied, timers do not apply`);
   if (!state.invited_at) return noop(state, "not yet invited");
 
   const ageMin = (now.getTime() - new Date(state.invited_at).getTime()) / 60000;
   const next = clone(state);
 
+  /*
+   * The cutoff applies to every open invitation, whatever stage it reached.
+   *
+   * It used to apply only to an unanswered one, which left a hole: a creator who asked for
+   * a fee and never answered the proposal sat open forever, the run never completed, and
+   * the manager never got the summary. One quiet creator held up the whole campaign.
+   *
+   * The two-hour promise is to the manager, not to the creator, so the clock runs from the
+   * invitation and not from the last thing either side said. A negotiation that is still
+   * going at two hours is one the manager needs to see, not one to keep waiting on.
+   *
+   * It closes as NO_RESPONSE because the answer we were waiting for never came, and because
+   * DECLINED would say the creator refused, which they did not. No deal exists either way:
+   * fee_agreed is null unless they said yes to a specific fee.
+   */
   if (ageMin >= cfg.noResponseAfterMinutes) {
     next.status = "NO_RESPONSE";
-    return { state: next, send: [], quoted_fee: null, reason: `no reply after ${cfg.noResponseAfterMinutes}m` };
+    const stage = AWAITING.includes(state.status)
+      ? `no reply after ${cfg.noResponseAfterMinutes}m`
+      : `no answer to our ${state.status} message after ${cfg.noResponseAfterMinutes}m; ` +
+        `last fee on the table was ${state.fee_offered ?? "none"}`;
+    return { state: next, send: [], quoted_fee: null, reason: stage };
+  }
+
+  if (!AWAITING.includes(state.status)) {
+    return noop(next, `${state.status}: creator has replied, no reminder is due`);
   }
 
   if (ageMin >= cfg.reminderAfterMinutes && !state.reminder_sent_at) {

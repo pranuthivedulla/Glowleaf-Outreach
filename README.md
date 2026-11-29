@@ -43,10 +43,20 @@ Three things the system must never do, each enforced in code rather than in a pr
      nor refuses
    - unclear → one clarification; a second unclear reply is `DECLINED`
    - opt-out → closed, and that creator is never emailed again, in this campaign or a later one
-5. **Timers.** A GitHub Actions workflow calls `/api/check` every five minutes. One reminder
-   at 60 minutes, `NO_RESPONSE` at two hours, then silence. There are no background jobs:
-   timers are read off stored timestamps on each tick, so two ticks at once cannot produce
-   two reminders.
+5. **Timers.** A GitHub Actions workflow calls `/api/check` every five minutes. There are no
+   background jobs: timers are read off stored timestamps on each tick, so two ticks at once
+   cannot produce two reminders.
+
+   - One reminder at 60 minutes, to a creator who has not replied at all. A creator
+     mid-negotiation is never chased.
+   - At two hours, **any** invitation still open is closed as `NO_RESPONSE`, whatever stage
+     it reached — unanswered, awaiting a yes to a fee we proposed, awaiting an answer to our
+     counter, or awaiting a clarification. The clock runs from the invitation, because the
+     two-hour promise is to the manager and not to the creator. A negotiation still going at
+     two hours is one the manager needs to see, not one to keep waiting on.
+   - `NO_RESPONSE` rather than `DECLINED`, because the creator did not refuse: the answer
+     simply never came. No deal exists either way — `fee_agreed` is null unless they said
+     yes to a specific fee, and the fee that was on the table stays on the record.
 6. **Summary.** Once every invitation in a run is terminal, one email, subject
    `Creator outreach summary`, one line per invitation:
 
@@ -88,8 +98,8 @@ still accepted exactly as it stands.
   settles in seconds. `applyTimers` takes `now` as an argument and reads it nowhere else,
   which is what makes this honest rather than a second code path.
 
-`fixtures/demo-roster.xlsx` is a seven-invitation roster that exercises every case check in
-the rubric and returns:
+`fixtures/demo-roster.xlsx` is an eight-invitation roster that exercises every case check in
+the rubric, plus a creator who goes quiet mid-negotiation, and returns:
 
 ```
 INV-001 | CONFIRMED | 12000
@@ -99,6 +109,7 @@ INV-004 | ESCALATED | -
 INV-005 | DECLINED | -
 INV-006 | NO_RESPONSE | -
 INV-007 | DECLINED | -
+INV-008 | NO_RESPONSE | -
 ```
 
 The response says `simulated: true` and carries a note saying no creator wrote those words.
@@ -123,7 +134,7 @@ npm install
 cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
-npm test                 # 43 checks, no network, no keys needed
+npm test                 # 49 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -194,11 +205,6 @@ prints what to do.
 - **The two-hour target is best effort**, for the scheduler reasons above.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
-- **An invitation can stall, and then no summary is sent.** Timers only apply to an
-  unanswered invitation. A creator who asks for a fee and never answers the proposal sits
-  in `AWAITING_CONFIRMATION` forever, the run never completes, and the manager never gets
-  the summary. The simulation reports these under `stalled` rather than hiding them. The
-  fix is a cutoff that applies whatever stage an invitation reached; it is not built yet.
 - **A Gemini outage spends the creator's one clarification.** A failed label returns
   `UNCLEAR`, and two of those in a row reach `DECLINED`. The fallback is flagged inside
   `labelReply` and currently ignored by the caller.
@@ -208,7 +214,7 @@ prints what to do.
 
 ## Tests
 
-`npm test` runs 43 checks with no network and no keys: the fee and status engine against
+`npm test` runs 49 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

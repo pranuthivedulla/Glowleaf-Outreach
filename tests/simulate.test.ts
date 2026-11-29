@@ -31,8 +31,8 @@ test("the two-sheet template still validates, and carries no replies", async () 
 test("the demo roster parses its Replies sheet", async () => {
   const r = validate(await load("demo-roster.xlsx"));
   assert.equal(r.ok, true, r.errors.join(" | "));
-  assert.equal(r.invitations.length, 7);
-  assert.equal(r.replies.length, 9);
+  assert.equal(r.invitations.length, 8);
+  assert.equal(r.replies.length, 10);
 
   const first = r.replies[0];
   assert.equal(first.invite_id, "INV-001");
@@ -106,6 +106,7 @@ test("the demo roster produces the brief's four statuses", async () => {
     ["UNCLEAR", null],
     ["UNCLEAR", null],
     ["OPT_OUT", null],
+    ["ASK_AMOUNT", 10000],
   ];
   assert.equal(labels.length, r.replies.length, "every reply row has an expected label");
 
@@ -137,10 +138,19 @@ test("the demo roster produces the brief's four statuses", async () => {
       "INV-005 | DECLINED | -",        // C7, unclear twice
       "INV-006 | NO_RESPONSE | -",     // C8, reminded then closed
       "INV-007 | DECLINED | -",        // C9, opt-out
+      "INV-008 | NO_RESPONSE | -",     // the stall: a fee was proposed, then silence
     ].join("\n"),
   );
 
   assert.equal(state.get("INV-007")!.opted_out, true, "C9: the opt-out flag, not the status, is the guard");
   assert.equal(state.get("INV-003")!.fee_offered, 10000, "C4: the counter sat at the max and stayed there");
   assert.ok(state.get("INV-006")!.reminder_sent_at, "C8: exactly one reminder went out first");
+
+  const stalled = state.get("INV-008")!;
+  assert.equal(stalled.fee_offered, 10000, "the fee we proposed is still on the record");
+  assert.equal(stalled.fee_agreed, null, "no deal: they never said yes to it");
+  assert.ok(
+    r.invitations.every((i) => ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"].includes(state.get(i.invite_id)!.status)),
+    "every invitation is terminal, so the summary can be sent",
+  );
 });
