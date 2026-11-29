@@ -118,6 +118,19 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `Reply to ${creator.email} directly to decide this one.`,
       };
 
+    case "escalation_unreadable":
+      return {
+        subject: `ESCALATION [${id}]`,
+        text:
+          `${creator.name} (${creator.creator_id}) has replied about ${inv.campaign}, and the system ` +
+          `could not read the reply. Nothing has been agreed, refused or offered beyond the fee ` +
+          `already on the table, and no fee has been guessed at.\n\n` +
+          `In their words:\n---\n${(ctx.replyText ?? "").trim()}\n---\n\n` +
+          `Invitation: ${id}\nDeliverables: ${inv.deliverables}\nStandard fee: ${money(creator.standard_fee)}\n` +
+          `Approved max: ${money(creator.max_fee)}\n\n` +
+          `Reply to ${creator.email} directly to take this one on.`,
+      };
+
     default:
       throw new Error(`compose() called with ${type}, which has its own builder`);
   }

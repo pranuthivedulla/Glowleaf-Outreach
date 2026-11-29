@@ -43,6 +43,15 @@ Three things the system must never do, each enforced in code rather than in a pr
      nor refuses
    - unclear → one clarification; a second unclear reply is `DECLINED`
    - opt-out → closed, and that creator is never emailed again, in this campaign or a later one
+   If the labeller itself fails — unreachable, an error, or something that is not a label —
+   the reply is **deferred, not applied**. `UNCLEAR` means two different things, and they
+   are not treated alike: an ambiguous reply earns the creator their one clarification, an
+   outage earns them nothing, because we do not yet know what they said. Deferred replies
+   are retried at the top of every tick. If one is still unreadable after three attempts, or
+   the two-hour cutoff arrives first, it goes to the manager as `ESCALATED` with the
+   creator's own words — closing them as `NO_RESPONSE` would be false, since they did reply,
+   and guessing at what they meant is the one thing this system must not do.
+
 5. **Timers.** A GitHub Actions workflow calls `/api/check` every five minutes. There are no
    background jobs: timers are read off stored timestamps on each tick, so two ticks at once
    cannot produce two reminders.
@@ -134,7 +143,7 @@ npm install
 cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
-npm test                 # 49 checks, no network, no keys needed
+npm test                 # 60 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -205,20 +214,22 @@ prints what to do.
 - **The two-hour target is best effort**, for the scheduler reasons above.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
-- **A Gemini outage spends the creator's one clarification.** A failed label returns
-  `UNCLEAR`, and two of those in a row reach `DECLINED`. The fallback is flagged inside
-  `labelReply` and currently ignored by the caller.
 - **Reply handling by the automated grader (D5) is still formally open.** The `Replies`
   sheet and the JSON route both close it in practice, but which of them the course's grader
   can actually use is unconfirmed.
 
 ## Tests
 
-`npm test` runs 49 checks with no network and no keys: the fee and status engine against
+`npm test` runs 60 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
 that asserts the exact seven-line summary above.
 
 Not covered by unit tests, because they need a database or a live service: idempotency under
-two concurrent ticks (E11), a Resend failure mid-run (E10), and reply labelling accuracy.
+two concurrent ticks (E11), a Resend failure mid-run (E10), the deferred-reply retry loop
+itself, and reply labelling accuracy.
+
+One consequence worth knowing before a demo: with no `GEMINI_API_KEY` set, every reply is a
+labeller failure, so a simulated run defers each one and then escalates it. That is correct
+behaviour, and it looks like a broken demo. Check the key first.

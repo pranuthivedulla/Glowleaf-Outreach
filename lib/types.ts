@@ -37,6 +37,7 @@ export type EmailType =
   | "decline" // our polite no
   | "confirm"
   | "escalation"
+  | "escalation_unreadable" // the reply exists but could not be labelled; a human reads it
   | "summary"
   | "validation_error";
 

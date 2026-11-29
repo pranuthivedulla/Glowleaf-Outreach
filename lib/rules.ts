@@ -142,6 +142,58 @@ export function applyReply(
   }
 }
 
+/**
+ * What to do when the labeller fails.
+ *
+ * `UNCLEAR` means two different things and they must not be treated alike. One is a
+ * genuinely ambiguous reply, which earns the creator their one clarification. The other is
+ * the model being unreachable, returning an error, or returning something that is not a
+ * label at all — and charging that to the creator is wrong: two outages in a row would walk
+ * a plain "yes, 12000 works" to DECLINED.
+ *
+ * So a failed label is deferred, not applied, and retried on the next scheduler tick. If it
+ * is still unreadable after `maxAttempts`, or the invitation is about to hit the two-hour
+ * cutoff, the manager reads it instead: the creator replied, so closing them as NO_RESPONSE
+ * would be a lie, and guessing at what they said is the one thing this system must not do.
+ */
+export const MAX_LABEL_ATTEMPTS = 3;
+
+export type Disposition =
+  | { kind: "apply" }
+  | { kind: "defer"; reason: string }
+  | { kind: "escalate"; reason: string };
+
+export function dispositionFor(
+  fallback: boolean,
+  attempts: number,
+  ageMinutes: number,
+  cfg: TimerConfig = DEFAULT_TIMERS,
+  maxAttempts: number = MAX_LABEL_ATTEMPTS,
+): Disposition {
+  if (!fallback) return { kind: "apply" };
+
+  if (attempts >= maxAttempts) {
+    return { kind: "escalate", reason: `could not be labelled after ${attempts} attempts` };
+  }
+  if (ageMinutes >= cfg.noResponseAfterMinutes) {
+    return { kind: "escalate", reason: "could not be labelled before the two-hour cutoff" };
+  }
+  return { kind: "defer", reason: `labeller unavailable, attempt ${attempts}, will retry` };
+}
+
+/**
+ * A reply we could not read goes to the manager. Like any escalation, the system neither
+ * agrees nor refuses, and it never guesses at a fee.
+ */
+export function unreadableReply(state: InviteState, reason: string): Outcome {
+  if (state.opted_out) return noop(state, "K2: creator opted out, nothing sent");
+  if (isTerminal(state.status)) return noop(state, `already ${state.status}, nothing to escalate`);
+
+  const next = clone(state);
+  next.status = "ESCALATED";
+  return { state: next, send: ["escalation_unreadable"], quoted_fee: null, reason };
+}
+
 /** Timers, evaluated against stored timestamps on each scheduler tick. No background jobs. */
 export interface TimerConfig {
   reminderAfterMinutes: number; // 60

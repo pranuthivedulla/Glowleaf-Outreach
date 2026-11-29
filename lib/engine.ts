@@ -8,7 +8,9 @@ import {
 } from "./db";
 import { send } from "./email";
 import { labelReply } from "./label";
-import { applyReply, applyTimers, openInvitation, type Outcome } from "./rules";
+import {
+  applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
+} from "./rules";
 import { lateReplies, simulationSchedule } from "./simulate";
 import { allTerminal, buildSummary } from "./summary";
 import { compose, composeSummary } from "./templates";
@@ -135,12 +137,30 @@ export async function handleReply(
   const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
   if (!creator) return { handled: false, note: `creator ${row.creator_id} missing`, sends: [] };
 
-  const { label, amount } = await labelReply(body);
-  const outcome = applyReply(stateOf(row), creator, label, amount);
+  const { label, amount, fallback } = await labelReply(body);
+  const ageMinutes = row.invited_at ? (Date.now() - new Date(row.invited_at).getTime()) / 60_000 : 0;
+  const disposition = dispositionFor(fallback, 1, ageMinutes);
+
+  // The labeller failed. The creator said something; we do not yet know what. Park it and
+  // let the next tick try again rather than spending their one clarification on our outage.
+  if (disposition.kind === "defer") {
+    await sql()`
+      INSERT INTO replies (invite_id, raw_body, decision, provider_id, simulated, pending, attempts)
+      VALUES (${inviteId}, ${body}, ${disposition.reason}, ${providerId}, ${simulated}, true, 1)
+      ON CONFLICT DO NOTHING
+    `;
+    return { handled: false, note: disposition.reason, sends: [] };
+  }
+
+  const outcome =
+    disposition.kind === "escalate"
+      ? unreadableReply(stateOf(row), disposition.reason)
+      : applyReply(stateOf(row), creator, label, amount);
 
   await sql()`
-    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated)
-    VALUES (${inviteId}, ${body}, ${label}, ${amount}, ${outcome.reason}, ${providerId}, ${simulated})
+    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated, attempts)
+    VALUES (${inviteId}, ${body}, ${disposition.kind === "apply" ? label : null}, ${amount},
+            ${outcome.reason}, ${providerId}, ${simulated}, 1)
     ON CONFLICT DO NOTHING
   `;
   await saveState(inviteId, outcome.state);
@@ -148,9 +168,79 @@ export async function handleReply(
   return { handled: true, note: outcome.reason, sends };
 }
 
-/** One scheduler tick: timers first, then any run that has become complete. */
-export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summaries: string[] }> {
+interface PendingReply {
+  id: number;
+  invite_id: string;
+  raw_body: string;
+  attempts: number;
+}
+
+/**
+ * Retries the replies the labeller could not read. Runs at the top of every tick, before the
+ * timers, so a reply that becomes readable is acted on before the cutoff can close the
+ * invitation, and one that stays unreadable is escalated rather than being closed as
+ * NO_RESPONSE — the creator did reply, and saying otherwise would be false.
+ */
+export async function processPendingReplies(now: Date): Promise<SendLog[]> {
+  const pending = (await sql()`
+    SELECT id, invite_id, raw_body, attempts FROM replies WHERE pending ORDER BY received_at
+  `) as PendingReply[];
+
   const sends: SendLog[] = [];
+
+  for (const p of pending) {
+    const row = await getInvitation(p.invite_id);
+    const creator = row
+      ? ((await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null)
+      : null;
+
+    if (!row || !creator) {
+      await sql()`UPDATE replies SET pending = false, decision = 'invitation or creator missing' WHERE id = ${p.id}`;
+      continue;
+    }
+
+    const state = stateOf(row);
+    if (state.opted_out || ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"].includes(state.status)) {
+      await sql()`UPDATE replies SET pending = false, decision = 'invitation already closed' WHERE id = ${p.id}`;
+      continue;
+    }
+
+    const { label, amount, fallback } = await labelReply(p.raw_body ?? "");
+    const attempts = p.attempts + 1;
+    const ageMinutes = state.invited_at ? (now.getTime() - new Date(state.invited_at).getTime()) / 60_000 : 0;
+    const disposition = dispositionFor(fallback, attempts, ageMinutes);
+
+    if (disposition.kind === "defer") {
+      await sql()`UPDATE replies SET attempts = ${attempts}, decision = ${disposition.reason} WHERE id = ${p.id}`;
+      continue;
+    }
+
+    const outcome =
+      disposition.kind === "escalate"
+        ? unreadableReply(state, disposition.reason)
+        : applyReply(state, creator, label, amount);
+
+    await sql()`
+      UPDATE replies SET pending = false, attempts = ${attempts},
+        label = ${disposition.kind === "apply" ? label : null},
+        fee_requested = ${amount}, decision = ${outcome.reason}
+      WHERE id = ${p.id}
+    `;
+    await saveState(p.invite_id, outcome.state);
+    sends.push(...(await dispatch(row, creator, outcome, p.raw_body ?? "")));
+  }
+
+  return sends;
+}
+
+/**
+ * One scheduler tick: deferred replies first, then timers, then any run that has become
+ * complete. The order matters — a reply that becomes readable on this tick must be acted on
+ * before the cutoff gets a chance to close its invitation.
+ */
+export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summaries: string[] }> {
+  const sends: SendLog[] = await processPendingReplies(now);
+
   for (const row of await openInvitations()) {
     const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
     if (!creator) continue;

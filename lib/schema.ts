@@ -55,7 +55,9 @@ export const STATEMENTS: string[] = [
      fee_requested integer,
      decision      text,
      provider_id   text UNIQUE,
-     simulated     boolean NOT NULL DEFAULT false
+     simulated     boolean NOT NULL DEFAULT false,
+     pending       boolean NOT NULL DEFAULT false,
+     attempts      integer NOT NULL DEFAULT 0
    )`,
 
   `CREATE TABLE IF NOT EXISTS emails_sent (
@@ -69,6 +71,11 @@ export const STATEMENTS: string[] = [
    )`,
 
   `ALTER TABLE replies ADD COLUMN IF NOT EXISTS simulated boolean NOT NULL DEFAULT false`,
+
+  // A reply the labeller could not read waits here instead of being charged to the creator.
+  `ALTER TABLE replies ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE replies ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS replies_pending_idx ON replies (pending) WHERE pending`,
 
   // The guard behind E10 and E11: a reminder claimed by one tick cannot be claimed by another.
   `CREATE UNIQUE INDEX IF NOT EXISTS emails_sent_once ON emails_sent (invite_id, type)`,
