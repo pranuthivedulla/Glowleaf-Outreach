@@ -82,3 +82,12 @@ export async function readWorkbook(buf: ArrayBuffer | Buffer): Promise<RawWorkbo
   }
   return { sheets };
 }
+
+/**
+ * An optional third sheet. When it is present the upload is a simulation: each row is
+ * replayed through the same decision code a real reply goes through, on a fast-forwarded
+ * clock. When it is absent nothing changes, so the two-sheet template still behaves
+ * exactly as before.
+ */
+export const REPLIES_SHEET = "Replies";
+export const REPLY_COLUMNS = ["invite_id", "reply_text"]; // at_minutes is optional

@@ -19,7 +19,8 @@ export const STATEMENTS: string[] = [
      run_id          text PRIMARY KEY,
      campaign        text NOT NULL,
      created_at      timestamptz NOT NULL DEFAULT now(),
-     summary_sent_at timestamptz
+     summary_sent_at timestamptz,
+     simulated       boolean NOT NULL DEFAULT false
    )`,
 
   `CREATE TABLE IF NOT EXISTS invitations (
@@ -42,6 +43,9 @@ export const STATEMENTS: string[] = [
 
   `CREATE INDEX IF NOT EXISTS invitations_run_idx ON invitations (run_id)`,
 
+  // For databases created before the Replies sheet existed.
+  `ALTER TABLE runs ADD COLUMN IF NOT EXISTS simulated boolean NOT NULL DEFAULT false`,
+
   `CREATE TABLE IF NOT EXISTS replies (
      id            bigserial PRIMARY KEY,
      invite_id     text,
@@ -50,7 +54,8 @@ export const STATEMENTS: string[] = [
      label         text,
      fee_requested integer,
      decision      text,
-     provider_id   text UNIQUE
+     provider_id   text UNIQUE,
+     simulated     boolean NOT NULL DEFAULT false
    )`,
 
   `CREATE TABLE IF NOT EXISTS emails_sent (
@@ -62,6 +67,8 @@ export const STATEMENTS: string[] = [
      to_email    text,
      subject     text
    )`,
+
+  `ALTER TABLE replies ADD COLUMN IF NOT EXISTS simulated boolean NOT NULL DEFAULT false`,
 
   // The guard behind E10 and E11: a reminder claimed by one tick cannot be claimed by another.
   `CREATE UNIQUE INDEX IF NOT EXISTS emails_sent_once ON emails_sent (invite_id, type)`,

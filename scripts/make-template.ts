@@ -52,7 +52,68 @@ const invites: Row[] = [
   ["INV-004", "CR-004", "Vitamin C serum launch", "1 reel, 1 static post", future(21), MANAGER],
 ];
 
+/**
+ * The demo roster: one upload that exercises every case check in the rubric, by carrying
+ * the optional Replies sheet. INV-006 appears nowhere in it, which is how "no reply" is
+ * expressed — the timers do the rest.
+ */
+const DEMO_CREATORS: Row[] = [
+  ["CR-001", "Ananya Rao", "ananya@example.com", "skincare", 12000, 15000],
+  ["CR-002", "Meher Shah", "meher@example.com", "beauty", 9000, 14000],
+  ["CR-003", "Dev Iyer", "dev@example.com", "grooming", 8000, 10000],
+  ["CR-004", "Nitya Bose", "nitya@example.com", "wellness", 11000, 13000],
+  ["CR-005", "Rhea Menon", "rhea@example.com", "skincare", 10000, 12000],
+  ["CR-006", "Kabir Shetty", "kabir@example.com", "fitness", 7000, 9000],
+  ["CR-007", "Tara Nair", "tara@example.com", "haircare", 9500, 11000],
+];
+
+const DEMO_INVITES: Row[] = [
+  ["INV-001", "CR-001", "Vitamin C serum launch", "1 reel, 2 stories", future(21), MANAGER],
+  ["INV-002", "CR-002", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
+  ["INV-003", "CR-003", "Vitamin C serum launch", "2 stories", future(21), MANAGER],
+  ["INV-004", "CR-004", "Vitamin C serum launch", "1 reel, 1 static post", future(21), MANAGER],
+  ["INV-005", "CR-005", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
+  ["INV-006", "CR-006", "Vitamin C serum launch", "2 stories", future(21), MANAGER],
+  ["INV-007", "CR-007", "Vitamin C serum launch", "1 reel", future(21), MANAGER],
+];
+
+const DEMO_REPLIES: Row[] = [
+  // C2: yes at the standard fee.
+  ["INV-001", "Yes, happy to do it at 12000. Send the brief.", 6],
+  // C3: asks below the max, is proposed that fee, then says yes (D2).
+  ["INV-002", "Interested! My rate for a reel is 13000.", 7],
+  ["INV-002", "13000 works, confirmed.", 24],
+  // C4 and C5: asks above the max, is countered at the max once, pushes again, declined.
+  ["INV-003", "Bhai 20k se kam nahi ho payega.", 8],
+  ["INV-003", "18000 final, warna rehne do.", 26],
+  // C6: exclusivity, escalated.
+  ["INV-004", "Keen, but we'd need category exclusivity for 2 months and usage rights for ads.", 9],
+  // C7: unclear twice, declined.
+  ["INV-005", "hmm", 10],
+  ["INV-005", "idk let me see", 28],
+  // C8: INV-006 never replies. One reminder, then NO_RESPONSE.
+  // C9: opt-out.
+  ["INV-007", "Please remove me from this list, don't email me again.", 11],
+];
+
 async function main() {
+  await write("demo-roster.xlsx", [
+    { name: "Creators", headers: CREATOR_HEADERS, rows: DEMO_CREATORS },
+    { name: "Invitations", headers: INVITE_HEADERS, rows: DEMO_INVITES },
+    { name: "Replies", headers: ["invite_id", "reply_text", "at_minutes"], rows: DEMO_REPLIES },
+  ]);
+
+  // A Replies row pointing at an invitation that is not in the file.
+  await write("bad-reply-unknown-invite.xlsx", [
+    { name: "Creators", headers: CREATOR_HEADERS, rows: creators },
+    { name: "Invitations", headers: INVITE_HEADERS, rows: invites },
+    {
+      name: "Replies",
+      headers: ["invite_id", "reply_text", "at_minutes"],
+      rows: [["INV-404", "Yes please", 5], ["INV-001", "Yes", "soon"]],
+    },
+  ]);
+
   await write("roster-template.xlsx", [
     { name: "Creators", headers: CREATOR_HEADERS, rows: creators },
     { name: "Invitations", headers: INVITE_HEADERS, rows: invites },

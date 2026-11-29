@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { initSchema, warm } from "@/lib/db";
 import { composeValidationError } from "@/lib/templates";
 import { send } from "@/lib/email";
-import { startRun, summaryFor } from "@/lib/engine";
+import { replaySimulation, startRun, summaryFor } from "@/lib/engine";
 import { ParseError, readWorkbook } from "@/lib/parse";
 import { errorReport, validate } from "@/lib/validate";
 import { checkPasscode } from "@/lib/auth";
@@ -59,11 +59,21 @@ export async function POST(req: NextRequest) {
   const runId = `RUN-${new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14)}-${randomUUID().slice(0, 4)}`;
   const campaign = result.invitations[0]?.campaign ?? "Campaign";
 
-  let sends, summary;
+  let sends, summary, simulation;
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
+
+    const startedAt = new Date();
     ({ sends } = await startRun(runId, campaign, result.creators, result.invitations));
+
+    // A Replies sheet turns this upload into a simulation: the same decision code, on a
+    // fast-forwarded clock. Without the sheet the run waits for real replies, as before.
+    if (result.replies.length > 0) {
+      simulation = await replaySimulation(runId, result.replies, startedAt);
+      sends = [...sends, ...simulation.sends];
+    }
+
     summary = await summaryFor(runId);
   } catch (e) {
     // The roster was fine; the service behind it was not. Say which, and do not pretend
@@ -83,5 +93,17 @@ export async function POST(req: NextRequest) {
     sends,
     summary: summary.text, // D6: the summary shape, in the response body
     summary_complete: summary.complete,
+    // Stated, never implied: a summary built from a Replies sheet is a simulation.
+    simulated: Boolean(simulation),
+    ...(simulation
+      ? {
+          simulation_note:
+            "The Replies sheet drove this run. Replies were replayed through the same code a real " +
+            "reply goes through, on a fast-forwarded clock. No creator wrote these words.",
+          timeline: simulation.timeline,
+          late_replies: simulation.late,
+          stalled: simulation.stalled,
+        }
+      : {}),
   });
 }

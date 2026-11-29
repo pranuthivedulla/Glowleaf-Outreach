@@ -59,14 +59,71 @@ Three things the system must never do, each enforced in code rather than in a pr
 
    The same text comes back in the upload response body and on `/summary`.
 
+## Driving it without email
+
+An automated grader cannot reply by email, and nobody can sit through a two-hour timer in a
+demo. Two ways in, both of which call `handleReply` — the same function the Resend webhook
+calls, with the same Gemini labelling, the same rules and the same sends. Neither decides
+anything of its own.
+
+### 1. An optional `Replies` sheet
+
+Add a third sheet to the workbook and the upload becomes a simulation. Leave it out and
+nothing changes: the two-sheet template behaves exactly as before, so the example format is
+still accepted exactly as it stands.
+
+| invite_id | reply_text | at_minutes |
+|---|---|---|
+| INV-001 | Yes, happy to do it at 12000 | 6 |
+| INV-002 | My rate for a reel is 13000 | 7 |
+| INV-002 | 13000 works, confirmed | 24 |
+
+- Several rows per invitation are allowed, and run in time order. That is how "asks above
+  the max, is countered, pushes again" is expressed.
+- An invitation with no row never replies, and the timers close it.
+- `at_minutes` defaults to 5. A row pointing at an invitation that is not in the file stops
+  the whole upload, the same as any other bad reference.
+- `reply_text` may be blank; that is read as unclear, which is a real case (E8).
+- The clock is fast-forwarded through the reminder and the cutoff, so the whole campaign
+  settles in seconds. `applyTimers` takes `now` as an argument and reads it nowhere else,
+  which is what makes this honest rather than a second code path.
+
+`fixtures/demo-roster.xlsx` is a seven-invitation roster that exercises every case check in
+the rubric and returns:
+
+```
+INV-001 | CONFIRMED | 12000
+INV-002 | CONFIRMED | 13000
+INV-003 | DECLINED | -
+INV-004 | ESCALATED | -
+INV-005 | DECLINED | -
+INV-006 | NO_RESPONSE | -
+INV-007 | DECLINED | -
+```
+
+The response says `simulated: true` and carries a note saying no creator wrote those words.
+A summary built from invented replies announces itself.
+
+### 2. A JSON reply route
+
+```bash
+curl -X POST https://<app>/api/reply   -H 'content-type: application/json'   -H 'x-admin-passcode: …'   -d '{"invite_id":"INV-001","text":"Yes, 12000 works"}'
+```
+
+Admin-only, flagged `simulated` in the database, and it returns the run's summary so far.
+An unknown invite id is logged and answered, not crashed on, and sends nothing (E9).
+
+Neither of these replaces the live path. Replying to a real invitation from a real inbox is
+what proves the system is not a simulator, and it is still the thing to show on video.
+
 ## Setup
 
 ```bash
 npm install
 cp .env.example .env     # then fill it in
-npm run template         # writes fixtures/roster-template.xlsx and the broken files
+npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
-npm test                 # 36 checks, no network, no keys needed
+npm test                 # 43 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -137,16 +194,25 @@ prints what to do.
 - **The two-hour target is best effort**, for the scheduler reasons above.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
-- **Reply handling by the automated grader (D5) is unresolved.** The reply path is driven by
-  Resend's inbound webhook, so a grader that cannot send email cannot exercise it. A
-  passcode-protected JSON reply route sharing the same decision code would close that gap;
-  it is deliberately not built until the course confirms how replies arrive.
+- **An invitation can stall, and then no summary is sent.** Timers only apply to an
+  unanswered invitation. A creator who asks for a fee and never answers the proposal sits
+  in `AWAITING_CONFIRMATION` forever, the run never completes, and the manager never gets
+  the summary. The simulation reports these under `stalled` rather than hiding them. The
+  fix is a cutoff that applies whatever stage an invitation reached; it is not built yet.
+- **A Gemini outage spends the creator's one clarification.** A failed label returns
+  `UNCLEAR`, and two of those in a row reach `DECLINED`. The fallback is flagged inside
+  `labelReply` and currently ignored by the caller.
+- **Reply handling by the automated grader (D5) is still formally open.** The `Replies`
+  sheet and the JSON route both close it in practice, but which of them the course's grader
+  can actually use is unconfirmed.
 
 ## Tests
 
-`npm test` runs 36 checks with no network and no keys: the fee and status engine against
+`npm test` runs 43 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
-(E1–E7, E12) using real `.xlsx` fixtures, and the summary shape and subject lines (O1–O5).
+(E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
+`Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
+that asserts the exact seven-line summary above.
 
 Not covered by unit tests, because they need a database or a live service: idempotency under
 two concurrent ticks (E11), a Resend failure mid-run (E10), and reply labelling accuracy.

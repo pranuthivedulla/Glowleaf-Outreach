@@ -3,14 +3,28 @@
  * is sent to any creator (K3). Errors are written for the manager to read, not for a log.
  */
 import type { Cell, RawWorkbook } from "./parse";
-import { CREATOR_COLUMNS, CREATOR_SHEET, INVITATION_COLUMNS, INVITATION_SHEET } from "./parse";
+import {
+  CREATOR_COLUMNS, CREATOR_SHEET, INVITATION_COLUMNS, INVITATION_SHEET,
+  REPLIES_SHEET, REPLY_COLUMNS,
+} from "./parse";
 import type { Creator, Invitation } from "./types";
+
+/** A row of the optional Replies sheet: what a creator says, and how long after the invitation. */
+export interface SimulatedReply {
+  invite_id: string;
+  reply_text: string;
+  at_minutes: number;
+}
+
+export const DEFAULT_REPLY_MINUTES = 5;
 
 export interface ValidationResult {
   ok: boolean;
   errors: string[];
   creators: Creator[];
   invitations: Invitation[];
+  /** Empty unless the workbook carries a Replies sheet. */
+  replies: SimulatedReply[];
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -60,6 +74,7 @@ export function validate(wb: RawWorkbook, now: Date = new Date()): ValidationRes
   const errors: string[] = [];
   const creators: Creator[] = [];
   const invitations: Invitation[] = [];
+  const replies: SimulatedReply[] = [];
 
   // E1: both sheets, by exact name.
   const names = Object.keys(wb.sheets);
@@ -68,7 +83,7 @@ export function validate(wb: RawWorkbook, now: Date = new Date()): ValidationRes
       errors.push(`The sheet "${needed}" is missing. The file has: ${names.join(", ") || "(none)"}.`);
     }
   }
-  if (errors.length) return { ok: false, errors, creators, invitations };
+  if (errors.length) return { ok: false, errors, creators, invitations, replies };
 
   const cSheet = wb.sheets[CREATOR_SHEET];
   const iSheet = wb.sheets[INVITATION_SHEET];
@@ -79,7 +94,7 @@ export function validate(wb: RawWorkbook, now: Date = new Date()): ValidationRes
   for (const col of INVITATION_COLUMNS) {
     if (!iSheet.headers.includes(col)) errors.push(`Sheet "${INVITATION_SHEET}" has no column "${col}".`);
   }
-  if (errors.length) return { ok: false, errors, creators, invitations };
+  if (errors.length) return { ok: false, errors, creators, invitations, replies };
 
   if (cSheet.rows.length === 0) errors.push(`Sheet "${CREATOR_SHEET}" has no rows.`);
   if (iSheet.rows.length === 0) errors.push(`Sheet "${INVITATION_SHEET}" has no rows.`);
@@ -155,7 +170,57 @@ export function validate(wb: RawWorkbook, now: Date = new Date()): ValidationRes
     }
   });
 
-  return { ok: errors.length === 0, errors, creators, invitations };
+  readReplies(wb, seenInvite, errors, replies);
+
+  return { ok: errors.length === 0, errors, creators, invitations, replies };
+}
+
+/**
+ * The optional Replies sheet. Absent, this does nothing. Present, every row must point at
+ * an invitation in this same file: a typo there is a file error, exactly as it is on the
+ * Invitations sheet, and it stops the upload rather than quietly simulating three cases
+ * out of four.
+ *
+ * reply_text may be blank. That is a real case (E8) and the system treats it as unclear.
+ */
+function readReplies(
+  wb: RawWorkbook,
+  knownInvites: Set<string>,
+  errors: string[],
+  out: SimulatedReply[],
+): void {
+  const sheet = wb.sheets[REPLIES_SHEET];
+  if (!sheet) return;
+
+  for (const col of REPLY_COLUMNS) {
+    if (!sheet.headers.includes(col)) errors.push(`Sheet "${REPLIES_SHEET}" has no column "${col}".`);
+  }
+  if (errors.length) return;
+
+  sheet.rows.forEach((r, idx) => {
+    const where = `${REPLIES_SHEET} row ${idx + 2}`;
+    const id = str(r.invite_id);
+    if (!id) {
+      errors.push(`${where}: invite_id is blank.`);
+      return;
+    }
+    if (!knownInvites.has(id)) {
+      errors.push(`${where}: ${id} is not on the ${INVITATION_SHEET} sheet.`);
+      return;
+    }
+
+    let at = DEFAULT_REPLY_MINUTES;
+    const raw = r.at_minutes;
+    if (!isBlank(raw)) {
+      if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
+        errors.push(`${where} (${id}): at_minutes is "${String(raw)}", which is not a number of minutes.`);
+        return;
+      }
+      at = raw;
+    }
+
+    out.push({ invite_id: id, reply_text: str(r.reply_text), at_minutes: at });
+  });
 }
 
 /** The manager-facing error message. Nothing goes to creators when this is produced. */

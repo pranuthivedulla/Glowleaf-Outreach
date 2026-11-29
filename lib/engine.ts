@@ -9,9 +9,11 @@ import {
 import { send } from "./email";
 import { labelReply } from "./label";
 import { applyReply, applyTimers, openInvitation, type Outcome } from "./rules";
+import { lateReplies, simulationSchedule } from "./simulate";
 import { allTerminal, buildSummary } from "./summary";
 import { compose, composeSummary } from "./templates";
 import type { Creator, Invitation } from "./types";
+import type { SimulatedReply } from "./validate";
 
 export interface SendLog {
   invite_id: string;
@@ -111,6 +113,7 @@ export async function handleReply(
   inviteId: string,
   body: string,
   providerId: string | null,
+  simulated = false,
 ): Promise<{ handled: boolean; note: string; sends: SendLog[] }> {
   // E9: a reply for an unknown invite is logged and nothing is sent.
   const row = await getInvitation(inviteId);
@@ -136,8 +139,8 @@ export async function handleReply(
   const outcome = applyReply(stateOf(row), creator, label, amount);
 
   await sql()`
-    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id)
-    VALUES (${inviteId}, ${body}, ${label}, ${amount}, ${outcome.reason}, ${providerId})
+    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated)
+    VALUES (${inviteId}, ${body}, ${label}, ${amount}, ${outcome.reason}, ${providerId}, ${simulated})
     ON CONFLICT DO NOTHING
   `;
   await saveState(inviteId, outcome.state);
@@ -187,6 +190,70 @@ export async function maybeSendSummary(runId: string): Promise<string | null> {
     await send({ invite_id: runId, type: "summary", to: manager, subject: msg.subject, text: msg.text });
   }
   return text;
+}
+
+export interface SimulationEvent {
+  at_minutes: number;
+  invite_id: string;
+  reply: string;
+  outcome: string;
+}
+
+export interface SimulationResult {
+  sends: SendLog[];
+  timeline: SimulationEvent[];
+  late: string[];
+  stalled: string[];
+}
+
+/**
+ * Replays a Replies sheet against a run that has just been created.
+ *
+ * Every reply goes through `handleReply`, the same function the Resend webhook calls: the
+ * same Gemini labelling, the same rules, the same sends. Nothing here decides anything.
+ * The only difference from a live run is the clock, which is fast-forwarded through the
+ * schedule so the 60-minute reminder and the two-hour cutoff happen in seconds.
+ */
+export async function replaySimulation(
+  runId: string,
+  replies: SimulatedReply[],
+  startedAt: Date,
+): Promise<SimulationResult> {
+  await sql()`UPDATE runs SET simulated = true WHERE run_id = ${runId}`;
+
+  const sends: SendLog[] = [];
+  const timeline: SimulationEvent[] = [];
+  const at = (minutes: number) => new Date(startedAt.getTime() + minutes * 60_000);
+
+  for (const step of simulationSchedule(replies)) {
+    // Timers first: a creator silent at minute 61 is reminded before anyone else answers.
+    const timed = await tick(at(step.at_minutes));
+    sends.push(...timed.sends);
+
+    for (const r of step.replies) {
+      const out = await handleReply(r.invite_id, r.reply_text, null, true);
+      sends.push(...out.sends);
+      timeline.push({
+        at_minutes: step.at_minutes,
+        invite_id: r.invite_id,
+        reply: r.reply_text,
+        outcome: out.note,
+      });
+    }
+  }
+
+  // Anything still open at the end could not be settled by this sheet.
+  const rows = await invitationsForRun(runId);
+  const stalled = rows
+    .filter((r) => !["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"].includes(r.status))
+    .map((r) => `${r.invite_id} (${r.status})`);
+
+  return {
+    sends,
+    timeline,
+    late: lateReplies(replies).map((r) => `${r.invite_id} at ${r.at_minutes} minutes`),
+    stalled,
+  };
 }
 
 /** The same summary text the manager gets, for the response body (D6). */

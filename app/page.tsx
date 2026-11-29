@@ -20,6 +20,11 @@ interface UploadResponse {
   sends?: SendLog[];
   summary?: string;
   summary_complete?: boolean;
+  simulated?: boolean;
+  simulation_note?: string;
+  timeline?: { at_minutes: number; invite_id: string; reply: string; outcome: string }[];
+  late_replies?: string[];
+  stalled?: string[];
 }
 
 export default function Home() {
@@ -85,8 +90,55 @@ export default function Home() {
             is settled.
           </p>
 
-          <h2>Summary so far</h2>
+          {res.simulated && (
+            <div className="card errors">
+              <strong>Simulated run.</strong> {res.simulation_note}
+            </div>
+          )}
+
+          <h2>{res.summary_complete ? "Summary" : "Summary so far"}</h2>
           <pre>{res.summary}</pre>
+
+          {res.stalled && res.stalled.length > 0 && (
+            <div className="card errors">
+              Still open at the end of the simulation, so no summary email was sent:{" "}
+              {res.stalled.join(", ")}. A creator who is mid-negotiation and never answers again has no
+              timer to close them.
+            </div>
+          )}
+
+          {res.late_replies && res.late_replies.length > 0 && (
+            <div className="card errors">
+              Replies timed at or after the two-hour cutoff, so the invitation was already closed when
+              they arrived: {res.late_replies.join(", ")}.
+            </div>
+          )}
+
+          {res.timeline && res.timeline.length > 0 && (
+            <>
+              <h2>What the replies did</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>At</th>
+                    <th>Invitation</th>
+                    <th>Reply</th>
+                    <th>Decision</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {res.timeline.map((t, i) => (
+                    <tr key={i}>
+                      <td>{t.at_minutes}m</td>
+                      <td>{t.invite_id}</td>
+                      <td>{t.reply}</td>
+                      <td>{t.outcome}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
 
           <h2>Emails</h2>
           <table>
