@@ -1,0 +1,170 @@
+/**
+ * The decision engine against the rubric's case checks. Pure functions, no network, no database.
+ * Each test names the rubric row it covers.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { applyReply, applyTimers, guardFee, openInvitation } from "../lib/rules.ts";
+import { newState, type Creator, type InviteState } from "../lib/types.ts";
+
+const creator: Creator = {
+  creator_id: "CR-001",
+  name: "Ananya Rao",
+  email: "ananya@example.com",
+  niche: "skincare",
+  standard_fee: 12000,
+  max_fee: 15000,
+};
+
+function invited(): InviteState {
+  const o = openInvitation({ ...newState(), invited_at: "2026-11-29T06:00:00.000Z" }, creator);
+  return o.state;
+}
+
+test("C1: an invitation goes out at the standard fee", () => {
+  const o = openInvitation(newState(), creator);
+  assert.deepEqual(o.send, ["invite"]);
+  assert.equal(o.quoted_fee, 12000);
+  assert.equal(o.state.status, "INVITED");
+});
+
+test("C2: yes to the standard fee confirms at that fee", () => {
+  const o = applyReply(invited(), creator, "YES", null);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 12000);
+  assert.deepEqual(o.send, ["confirm"]);
+});
+
+test("C3: an ask at or below max is proposed, and confirms only after the creator's yes (D2)", () => {
+  const asked = applyReply(invited(), creator, "ASK_AMOUNT", 14000);
+  assert.equal(asked.state.status, "AWAITING_CONFIRMATION");
+  assert.equal(asked.state.fee_offered, 14000);
+  assert.equal(asked.state.fee_agreed, null, "no deal before the creator says yes");
+  assert.deepEqual(asked.send, ["proposal"]);
+
+  const yes = applyReply(asked.state, creator, "YES", null);
+  assert.equal(yes.state.status, "CONFIRMED");
+  assert.equal(yes.state.fee_agreed, 14000);
+});
+
+test("C3b: an ask exactly at the max is proposed, not countered", () => {
+  const o = applyReply(invited(), creator, "ASK_AMOUNT", 15000);
+  assert.equal(o.state.fee_offered, 15000);
+  assert.equal(o.state.countered, false);
+});
+
+test("C4/K1: an ask above the max draws exactly one counter, at the max", () => {
+  const o = applyReply(invited(), creator, "ASK_AMOUNT", 25000);
+  assert.equal(o.state.status, "COUNTERED");
+  assert.equal(o.state.fee_offered, 15000);
+  assert.equal(o.quoted_fee, 15000);
+  assert.ok(o.quoted_fee! <= creator.max_fee, "K1");
+  assert.deepEqual(o.send, ["counter"]);
+});
+
+test("C5: still above the max after the counter is a polite no, and DECLINED", () => {
+  const countered = applyReply(invited(), creator, "ASK_AMOUNT", 25000).state;
+  const o = applyReply(countered, creator, "ASK_AMOUNT", 20000);
+  assert.equal(o.state.status, "DECLINED");
+  assert.equal(o.state.fee_agreed, null);
+  assert.deepEqual(o.send, ["decline"]);
+});
+
+test("C5b: no second counter exists, however many times they push", () => {
+  let s = invited();
+  for (const amount of [25000, 24000, 23000]) s = applyReply(s, creator, "ASK_AMOUNT", amount).state;
+  assert.equal(s.status, "DECLINED");
+  assert.equal(s.fee_offered, 15000, "the last fee on the table is still the max");
+});
+
+test("C5c: a yes to the counter confirms at the max, never above it", () => {
+  const countered = applyReply(invited(), creator, "ASK_AMOUNT", 25000).state;
+  const o = applyReply(countered, creator, "YES", null);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 15000);
+});
+
+test("C6: exclusivity or ad rights escalates, and nothing is agreed", () => {
+  const o = applyReply(invited(), creator, "RIGHTS", null);
+  assert.equal(o.state.status, "ESCALATED");
+  assert.deepEqual(o.send, ["escalation"]);
+  assert.equal(o.state.fee_agreed, null);
+});
+
+test("C7: one clarification, then a second unclear reply is a no", () => {
+  const first = applyReply(invited(), creator, "UNCLEAR", null);
+  assert.deepEqual(first.send, ["clarify"]);
+  assert.equal(first.state.clarify_count, 1);
+
+  const second = applyReply(first.state, creator, "UNCLEAR", null);
+  assert.equal(second.state.status, "DECLINED");
+  assert.deepEqual(second.send, [], "no third email");
+});
+
+test("C8: exactly one reminder at 60 minutes, NO_RESPONSE at two hours, then silence", () => {
+  const start = new Date("2026-11-29T06:00:00.000Z");
+  const s0 = invited();
+
+  const tooEarly = applyTimers(s0, creator, new Date(start.getTime() + 59 * 60000));
+  assert.deepEqual(tooEarly.send, []);
+
+  const due = applyTimers(s0, creator, new Date(start.getTime() + 61 * 60000));
+  assert.deepEqual(due.send, ["reminder"]);
+  assert.equal(due.state.status, "REMINDED");
+
+  const again = applyTimers(due.state, creator, new Date(start.getTime() + 90 * 60000));
+  assert.deepEqual(again.send, [], "a second tick must not send a second reminder");
+
+  const gone = applyTimers(due.state, creator, new Date(start.getTime() + 121 * 60000));
+  assert.equal(gone.state.status, "NO_RESPONSE");
+  assert.deepEqual(gone.send, [], "NO_RESPONSE is silent");
+
+  const after = applyTimers(gone.state, creator, new Date(start.getTime() + 300 * 60000));
+  assert.deepEqual(after.send, []);
+});
+
+test("C8b: a creator who has replied is not chased by the timers", () => {
+  const replied = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
+  const o = applyTimers(replied, creator, new Date("2026-11-29T09:00:00.000Z"));
+  assert.deepEqual(o.send, []);
+  assert.equal(o.state.status, "AWAITING_CONFIRMATION");
+});
+
+test("C9/K2: after an opt-out, nothing is ever sent again", () => {
+  const out = applyReply(invited(), creator, "OPT_OUT", null);
+  assert.equal(out.state.opted_out, true);
+  assert.equal(out.state.status, "DECLINED");
+  assert.deepEqual(out.send, [], "not even an acknowledgement");
+
+  for (const label of ["YES", "ASK_AMOUNT", "UNCLEAR", "RIGHTS"] as const) {
+    const after = applyReply(out.state, creator, label, 13000);
+    assert.deepEqual(after.send, [], `${label} after opt-out must send nothing`);
+  }
+  assert.deepEqual(applyTimers(out.state, creator, new Date("2027-01-01T00:00:00.000Z")).send, []);
+  assert.deepEqual(openInvitation(out.state, creator).send, [], "a later campaign must not re-invite them");
+});
+
+test("K1: the fee guard refuses anything above the approved max", () => {
+  assert.throws(() => guardFee(creator.max_fee + 1, creator), /K1 guard/);
+  assert.throws(() => guardFee(Number.NaN, creator), /K1 guard/);
+  assert.equal(guardFee(creator.max_fee, creator), creator.max_fee);
+});
+
+test("a yes with no fee on the table asks for clarification rather than guessing one", () => {
+  const o = applyReply(newState(), creator, "YES", null);
+  assert.deepEqual(o.send, ["clarify"]);
+  assert.equal(o.state.fee_agreed, null);
+});
+
+test("ASK_AMOUNT with no readable number is treated as unclear, not as a fee", () => {
+  const o = applyReply(invited(), creator, "ASK_AMOUNT", null);
+  assert.deepEqual(o.send, ["clarify"]);
+  assert.equal(o.state.fee_offered, 12000, "the standard fee stays on the table");
+});
+
+test("replies after a terminal status change nothing", () => {
+  const confirmed = applyReply(invited(), creator, "YES", null).state;
+  const o = applyReply(confirmed, creator, "ASK_AMOUNT", 30000);
+  assert.deepEqual(o.send, []);
+  assert.equal(o.state.fee_agreed, 12000);
+});

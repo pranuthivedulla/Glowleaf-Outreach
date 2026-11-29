@@ -1,0 +1,104 @@
+:root {
+  --ink: #1d2321;
+  --muted: #6b7a74;
+  --line: #dde5e1;
+  --bg: #fbfcfb;
+  --leaf: #2f6b4f;
+  --leaf-soft: #eaf3ee;
+  --warn: #8a3a2e;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+header strong { color: var(--leaf); }
+header nav { margin-left: auto; display: flex; gap: 1rem; }
+header nav a, a { color: var(--leaf); }
+
+main {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+footer {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+h2 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+p.lede { color: var(--muted); margin-top: 0; }
+
+form, .card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.25rem;
+}
+
+label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.3rem; }
+input[type="text"], input[type="password"], input[type="file"] {
+  width: 100%;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  margin-bottom: 1rem;
+}
+
+button {
+  background: var(--leaf);
+  color: #fff;
+  border: 0;
+  border-radius: 7px;
+  padding: 0.6rem 1.1rem;
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.55; cursor: progress; }
+
+pre {
+  background: #0f1512;
+  color: #e6f0ea;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+
+.errors { border-left: 3px solid var(--warn); padding-left: 0.9rem; }
+.errors li { margin-bottom: 0.35rem; }
+.tag {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--leaf-soft);
+  color: var(--leaf);
+  font-size: 0.75rem;
+}

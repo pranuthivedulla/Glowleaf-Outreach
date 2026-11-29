@@ -1,0 +1,99 @@
+import { neon } from "@neondatabase/serverless";
+import { statements } from "./schema";
+import type { Creator, InviteState, Status } from "./types";
+
+export type Sql = ReturnType<typeof neon>;
+
+let _sql: Sql | null = null;
+
+export function sql(): Sql {
+  if (!_sql) {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL is not set");
+    _sql = neon(url);
+  }
+  return _sql;
+}
+
+/** Neon free-tier compute sleeps when idle. Call before anything that must be quick. */
+export async function warm(): Promise<void> {
+  await sql()`SELECT 1`;
+}
+
+export async function initSchema(): Promise<void> {
+  // The Neon HTTP driver takes one statement per call.
+  for (const stmt of statements()) {
+    await sql().query(stmt);
+  }
+}
+
+export interface InvitationRow extends InviteState {
+  invite_id: string;
+  run_id: string;
+  creator_id: string;
+  campaign: string;
+  deliverables: string;
+  post_deadline: string;
+  manager_email: string;
+}
+
+export async function getCreator(creatorId: string): Promise<Creator | null> {
+  const rows = (await sql()`SELECT * FROM creators WHERE creator_id = ${creatorId}`) as Creator[];
+  return rows[0] ?? null;
+}
+
+export async function getInvitation(inviteId: string): Promise<InvitationRow | null> {
+  const rows = (await sql()`SELECT * FROM invitations WHERE invite_id = ${inviteId}`) as InvitationRow[];
+  return rows[0] ?? null;
+}
+
+export async function invitationsForRun(runId: string): Promise<InvitationRow[]> {
+  return (await sql()`SELECT * FROM invitations WHERE run_id = ${runId} ORDER BY invite_id`) as InvitationRow[];
+}
+
+export async function openInvitations(): Promise<InvitationRow[]> {
+  return (await sql()`
+    SELECT * FROM invitations
+    WHERE status NOT IN ('CONFIRMED','DECLINED','NO_RESPONSE','ESCALATED')
+    ORDER BY invite_id
+  `) as InvitationRow[];
+}
+
+export async function saveState(inviteId: string, s: InviteState): Promise<void> {
+  await sql()`
+    UPDATE invitations SET
+      status = ${s.status},
+      fee_offered = ${s.fee_offered},
+      fee_agreed = ${s.fee_agreed},
+      countered = ${s.countered},
+      clarify_count = ${s.clarify_count},
+      opted_out = ${s.opted_out},
+      reminder_sent_at = ${s.reminder_sent_at},
+      invited_at = ${s.invited_at}
+    WHERE invite_id = ${inviteId}
+  `;
+  if (s.opted_out) {
+    await sql()`
+      UPDATE creators SET opted_out = true
+      WHERE creator_id = (SELECT creator_id FROM invitations WHERE invite_id = ${inviteId})
+    `;
+  }
+}
+
+export function stateOf(row: InvitationRow): InviteState {
+  return {
+    status: row.status as Status,
+    fee_offered: row.fee_offered,
+    fee_agreed: row.fee_agreed,
+    countered: row.countered,
+    clarify_count: row.clarify_count,
+    opted_out: row.opted_out,
+    reminder_sent_at: row.reminder_sent_at ? new Date(row.reminder_sent_at).toISOString() : null,
+    invited_at: row.invited_at ? new Date(row.invited_at).toISOString() : null,
+  };
+}
+
+export async function sendsToday(): Promise<number> {
+  const rows = (await sql()`SELECT n FROM sends_today`) as { n: number }[];
+  return rows[0]?.n ?? 0;
+}

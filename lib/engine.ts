@@ -1,0 +1,197 @@
+/**
+ * Orchestration: database, rules, sending. The rules themselves live in rules.ts and are pure;
+ * this file is the only place that turns an Outcome into real emails and real rows.
+ */
+import {
+  getCreator, getInvitation, invitationsForRun, openInvitations, saveState, sql, stateOf,
+  type InvitationRow,
+} from "./db";
+import { send } from "./email";
+import { labelReply } from "./label";
+import { applyReply, applyTimers, openInvitation, type Outcome } from "./rules";
+import { allTerminal, buildSummary } from "./summary";
+import { compose, composeSummary } from "./templates";
+import type { Creator, Invitation } from "./types";
+
+export interface SendLog {
+  invite_id: string;
+  type: string;
+  to: string;
+  result: string;
+}
+
+/** Turns one Outcome into sends. Every send goes through lib/email.ts and its three guards. */
+async function dispatch(
+  row: { invite_id: string; creator_id: string; campaign: string; deliverables: string; post_deadline: string; manager_email: string },
+  creator: Creator & { opted_out?: boolean },
+  outcome: Outcome,
+  replyText?: string,
+): Promise<SendLog[]> {
+  const log: SendLog[] = [];
+  const invitation: Invitation = {
+    invite_id: row.invite_id,
+    creator_id: row.creator_id,
+    campaign: row.campaign,
+    deliverables: row.deliverables,
+    post_deadline: String(row.post_deadline).slice(0, 10),
+    manager_email: row.manager_email,
+  };
+
+  for (const type of outcome.send) {
+    const msg = compose(type, { invitation, creator, fee: outcome.quoted_fee, replyText });
+    const toManager = type === "escalation";
+    const res = await send({
+      invite_id: row.invite_id,
+      type,
+      to: toManager ? row.manager_email : creator.email,
+      subject: msg.subject,
+      text: msg.text,
+      creator_opted_out: !toManager && (outcome.state.opted_out || creator.opted_out === true),
+    });
+    log.push({
+      invite_id: row.invite_id,
+      type,
+      to: toManager ? row.manager_email : creator.email,
+      result: res.sent
+        ? `sent${res.redirected_to ? ` (redirected from ${res.redirected_to})` : ""}`
+        : `not sent: ${res.reason}${res.detail ? ` ${res.detail}` : ""}`,
+    });
+  }
+  return log;
+}
+
+/** Creates the run and sends every invitation at the standard fee. Called only after validation passed. */
+export async function startRun(
+  runId: string,
+  campaign: string,
+  creators: Creator[],
+  invitations: Invitation[],
+): Promise<{ sends: SendLog[] }> {
+  await sql()`INSERT INTO runs (run_id, campaign) VALUES (${runId}, ${campaign}) ON CONFLICT DO NOTHING`;
+
+  for (const c of creators) {
+    await sql()`
+      INSERT INTO creators (creator_id, name, email, niche, standard_fee, max_fee)
+      VALUES (${c.creator_id}, ${c.name}, ${c.email}, ${c.niche}, ${c.standard_fee}, ${c.max_fee})
+      ON CONFLICT (creator_id) DO UPDATE SET
+        name = EXCLUDED.name, email = EXCLUDED.email, niche = EXCLUDED.niche,
+        standard_fee = EXCLUDED.standard_fee, max_fee = EXCLUDED.max_fee
+    `;
+  }
+
+  const sends: SendLog[] = [];
+  for (const inv of invitations) {
+    await sql()`
+      INSERT INTO invitations (invite_id, run_id, creator_id, campaign, deliverables, post_deadline, manager_email, invited_at)
+      VALUES (${inv.invite_id}, ${runId}, ${inv.creator_id}, ${inv.campaign}, ${inv.deliverables}, ${inv.post_deadline}, ${inv.manager_email}, now())
+      ON CONFLICT (invite_id) DO NOTHING
+    `;
+    const row = await getInvitation(inv.invite_id);
+    const creator = (await getCreator(inv.creator_id)) as (Creator & { opted_out?: boolean }) | null;
+    if (!row || !creator) continue;
+
+    const state = stateOf(row);
+
+    // A creator who opted out in an earlier campaign is never invited again (K2).
+    if (creator.opted_out) {
+      await saveState(inv.invite_id, { ...state, opted_out: true, status: "DECLINED" });
+      sends.push({ invite_id: inv.invite_id, type: "invite", to: creator.email, result: "not sent: opted_out" });
+      continue;
+    }
+
+    const outcome = openInvitation({ ...state, invited_at: new Date().toISOString() }, creator);
+    await saveState(inv.invite_id, outcome.state);
+    sends.push(...(await dispatch(row, creator, outcome)));
+  }
+  return { sends };
+}
+
+/** One creator reply, from the Resend webhook. */
+export async function handleReply(
+  inviteId: string,
+  body: string,
+  providerId: string | null,
+): Promise<{ handled: boolean; note: string; sends: SendLog[] }> {
+  // E9: a reply for an unknown invite is logged and nothing is sent.
+  const row = await getInvitation(inviteId);
+  if (!row) {
+    await sql()`
+      INSERT INTO replies (invite_id, raw_body, decision, provider_id)
+      VALUES (${inviteId}, ${body}, 'unknown invite id', ${providerId})
+      ON CONFLICT DO NOTHING
+    `;
+    return { handled: false, note: `unknown invite id ${inviteId}`, sends: [] };
+  }
+
+  // The same webhook delivered twice must not be processed twice.
+  if (providerId) {
+    const seen = (await sql()`SELECT 1 FROM replies WHERE provider_id = ${providerId}`) as unknown[];
+    if (seen.length) return { handled: false, note: "duplicate webhook delivery", sends: [] };
+  }
+
+  const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
+  if (!creator) return { handled: false, note: `creator ${row.creator_id} missing`, sends: [] };
+
+  const { label, amount } = await labelReply(body);
+  const outcome = applyReply(stateOf(row), creator, label, amount);
+
+  await sql()`
+    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id)
+    VALUES (${inviteId}, ${body}, ${label}, ${amount}, ${outcome.reason}, ${providerId})
+    ON CONFLICT DO NOTHING
+  `;
+  await saveState(inviteId, outcome.state);
+  const sends = await dispatch(row, creator, outcome, body);
+  return { handled: true, note: outcome.reason, sends };
+}
+
+/** One scheduler tick: timers first, then any run that has become complete. */
+export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summaries: string[] }> {
+  const sends: SendLog[] = [];
+  for (const row of await openInvitations()) {
+    const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
+    if (!creator) continue;
+    const outcome = applyTimers(stateOf(row), creator, now);
+    if (outcome.send.length === 0 && outcome.state.status === row.status) continue;
+    await saveState(row.invite_id, outcome.state);
+    sends.push(...(await dispatch(row, creator, outcome)));
+  }
+
+  const summaries: string[] = [];
+  const runs = (await sql()`SELECT run_id FROM runs WHERE summary_sent_at IS NULL`) as { run_id: string }[];
+  for (const r of runs) {
+    const out = await maybeSendSummary(r.run_id);
+    if (out) summaries.push(r.run_id);
+  }
+  return { sends, summaries };
+}
+
+/** Sends the summary once, and only when every invitation in the run is terminal (O5). */
+export async function maybeSendSummary(runId: string): Promise<string | null> {
+  const rows = await invitationsForRun(runId);
+  const asRows = rows.map((r: InvitationRow) => ({ invite_id: r.invite_id, state: stateOf(r) }));
+  if (!allTerminal(asRows)) return null;
+
+  const claimed = (await sql()`
+    UPDATE runs SET summary_sent_at = now()
+    WHERE run_id = ${runId} AND summary_sent_at IS NULL
+    RETURNING run_id
+  `) as { run_id: string }[];
+  if (claimed.length === 0) return null; // another tick got there first
+
+  const text = buildSummary(asRows);
+  const campaign = rows[0]?.campaign ?? runId;
+  const manager = rows[0]?.manager_email;
+  const msg = composeSummary(text, campaign);
+  if (manager) {
+    await send({ invite_id: runId, type: "summary", to: manager, subject: msg.subject, text: msg.text });
+  }
+  return text;
+}
+
+/** The same summary text the manager gets, for the response body (D6). */
+export async function summaryFor(runId: string): Promise<{ text: string; complete: boolean }> {
+  const rows = await invitationsForRun(runId);
+  const asRows = rows.map((r) => ({ invite_id: r.invite_id, state: stateOf(r) }));
+  return { text: buildSummary(asRows), complete: allTerminal(asRows) };
+}

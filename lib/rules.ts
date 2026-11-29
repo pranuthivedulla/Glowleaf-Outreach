@@ -1,0 +1,186 @@
+/**
+ * The decision engine. Pure functions only: no I/O, no model calls, no clock reads.
+ *
+ * Gemini never reaches this file except as a `Label`. Every fee, every status and
+ * every decision to send is made here, in code (build prompt, section 5).
+ *
+ * Kill criteria enforced here:
+ *   K1 no fee above the creator's approved max is ever produced.
+ *   K2 no email is ever produced for an opted-out creator.
+ */
+import type { Creator, EmailType, InviteState, Label, Status } from "./types";
+import { isTerminal } from "./types";
+
+export interface Outcome {
+  state: InviteState;
+  /** Emails to send, in order. Empty means send nothing. */
+  send: EmailType[];
+  /** Fee quoted in the email we are about to send, if any. */
+  quoted_fee: number | null;
+  /** Why, for the audit log. */
+  reason: string;
+}
+
+function clone(s: InviteState): InviteState {
+  return { ...s };
+}
+
+function noop(state: InviteState, reason: string): Outcome {
+  return { state, send: [], quoted_fee: null, reason };
+}
+
+/** K1: the single place a fee may be quoted. Throws rather than let a bad number out. */
+export function guardFee(fee: number, creator: Creator): number {
+  if (!Number.isFinite(fee)) throw new Error(`K1 guard: fee is not a number (${fee})`);
+  if (fee > creator.max_fee) {
+    throw new Error(
+      `K1 guard: refused to quote ${fee} above approved max ${creator.max_fee} for ${creator.creator_id}`,
+    );
+  }
+  if (fee < 0) throw new Error(`K1 guard: negative fee ${fee}`);
+  return fee;
+}
+
+/** The opening move: offer the standard fee. */
+export function openInvitation(state: InviteState, creator: Creator): Outcome {
+  if (state.opted_out) return noop(state, "K2: creator opted out, no invitation sent");
+  const next = clone(state);
+  next.status = "INVITED";
+  next.fee_offered = guardFee(creator.standard_fee, creator);
+  return { state: next, send: ["invite"], quoted_fee: next.fee_offered, reason: "standard fee offered" };
+}
+
+/**
+ * Apply a labelled reply.
+ * @param amount the amount the creator asked for, when the label is ASK_AMOUNT. null otherwise.
+ */
+export function applyReply(
+  state: InviteState,
+  creator: Creator,
+  label: Label,
+  amount: number | null,
+): Outcome {
+  if (state.opted_out) return noop(state, "K2: creator opted out, reply ignored, nothing sent");
+
+  // A reply after a terminal status is logged and otherwise ignored.
+  if (isTerminal(state.status)) {
+    return noop(state, `reply after terminal status ${state.status}, ignored`);
+  }
+
+  const next = clone(state);
+
+  switch (label) {
+    case "OPT_OUT": {
+      // K2 from this point on. No acknowledgement: they asked not to be emailed again.
+      next.opted_out = true;
+      next.status = "DECLINED";
+      next.fee_agreed = null;
+      return { state: next, send: [], quoted_fee: null, reason: "opt-out: closed as DECLINED, no further email" };
+    }
+
+    case "RIGHTS": {
+      // Neither agree nor refuse. The manager decides.
+      next.status = "ESCALATED";
+      return { state: next, send: ["escalation"], quoted_fee: null, reason: "exclusivity or ad-rights request escalated" };
+    }
+
+    case "NO": {
+      next.status = "DECLINED";
+      next.fee_agreed = null;
+      return { state: next, send: [], quoted_fee: null, reason: "creator declined" };
+    }
+
+    case "YES": {
+      // A deal exists only against a specific fee we have on the table.
+      const fee = next.fee_offered;
+      if (fee === null) {
+        // Yes with nothing offered should not happen; treat as unclear rather than guess a fee.
+        return applyReply(state, creator, "UNCLEAR", null);
+      }
+      next.fee_agreed = guardFee(fee, creator);
+      next.status = "CONFIRMED";
+      return { state: next, send: ["confirm"], quoted_fee: next.fee_agreed, reason: `confirmed at ${next.fee_agreed}` };
+    }
+
+    case "ASK_AMOUNT": {
+      if (amount === null || !Number.isFinite(amount) || amount < 0) {
+        // They asked for more but we could not read a number. Ask once.
+        return applyReply(state, creator, "UNCLEAR", null);
+      }
+
+      if (amount <= creator.max_fee) {
+        // D2: propose that specific fee; CONFIRMED only after their yes.
+        next.fee_offered = guardFee(amount, creator);
+        next.status = "AWAITING_CONFIRMATION";
+        return { state: next, send: ["proposal"], quoted_fee: next.fee_offered, reason: `proposed requested fee ${amount}` };
+      }
+
+      if (!next.countered) {
+        // One counter, at the max, and never beyond it.
+        next.countered = true;
+        next.fee_offered = guardFee(creator.max_fee, creator);
+        next.status = "COUNTERED";
+        return { state: next, send: ["counter"], quoted_fee: next.fee_offered, reason: `countered at max ${creator.max_fee}` };
+      }
+
+      // Already countered and still above the max: polite no.
+      next.status = "DECLINED";
+      next.fee_agreed = null;
+      return { state: next, send: ["decline"], quoted_fee: null, reason: "still above max after one counter" };
+    }
+
+    case "UNCLEAR": {
+      if (next.clarify_count === 0) {
+        next.clarify_count = 1;
+        next.status = "CLARIFYING";
+        return { state: next, send: ["clarify"], quoted_fee: null, reason: "first unclear reply, asked once" };
+      }
+      next.status = "DECLINED";
+      next.fee_agreed = null;
+      return { state: next, send: [], quoted_fee: null, reason: "second unclear reply treated as a no" };
+    }
+  }
+}
+
+/** Timers, evaluated against stored timestamps on each scheduler tick. No background jobs. */
+export interface TimerConfig {
+  reminderAfterMinutes: number; // 60
+  noResponseAfterMinutes: number; // 120
+}
+
+export const DEFAULT_TIMERS: TimerConfig = { reminderAfterMinutes: 60, noResponseAfterMinutes: 120 };
+
+const AWAITING: Status[] = ["INVITED", "REMINDED"];
+
+export function applyTimers(
+  state: InviteState,
+  creator: Creator,
+  now: Date,
+  cfg: TimerConfig = DEFAULT_TIMERS,
+): Outcome {
+  if (state.opted_out) return noop(state, "K2: creator opted out, no timed email");
+  if (isTerminal(state.status)) return noop(state, "already terminal");
+  if (!AWAITING.includes(state.status)) return noop(state, `${state.status}: creator has replied, timers do not apply`);
+  if (!state.invited_at) return noop(state, "not yet invited");
+
+  const ageMin = (now.getTime() - new Date(state.invited_at).getTime()) / 60000;
+  const next = clone(state);
+
+  if (ageMin >= cfg.noResponseAfterMinutes) {
+    next.status = "NO_RESPONSE";
+    return { state: next, send: [], quoted_fee: null, reason: `no reply after ${cfg.noResponseAfterMinutes}m` };
+  }
+
+  if (ageMin >= cfg.reminderAfterMinutes && !state.reminder_sent_at) {
+    next.status = "REMINDED";
+    next.reminder_sent_at = now.toISOString();
+    return {
+      state: next,
+      send: ["reminder"],
+      quoted_fee: state.fee_offered === null ? null : guardFee(state.fee_offered, creator),
+      reason: "one reminder, once",
+    };
+  }
+
+  return noop(next, "nothing due");
+}
