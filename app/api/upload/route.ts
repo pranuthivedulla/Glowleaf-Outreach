@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { initSchema, warm } from "@/lib/db";
+import { existingInvites, initSchema, warm } from "@/lib/db";
 import { composeValidationError } from "@/lib/templates";
 import { send } from "@/lib/email";
 import { replaySimulation, startRun, summaryFor } from "@/lib/engine";
@@ -63,6 +63,28 @@ export async function POST(req: NextRequest) {
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
+
+    // An invite_id can belong to one run only. Uploading the same roster twice used to
+    // succeed and return an empty summary, because the invitations stayed with the first
+    // run. Say so instead, and send nothing.
+    const clash = await existingInvites(result.invitations.map((i) => i.invite_id));
+    if (clash.length > 0) {
+      const runs = [...new Set(clash.map((c) => c.run_id))];
+      return NextResponse.json(
+        {
+          ok: false,
+          errors: [
+            `${clash.length} of these invite IDs have already been used: ` +
+              `${clash.slice(0, 8).map((c) => c.invite_id).join(", ")}${clash.length > 8 ? ", …" : ""}.`,
+            `They belong to ${runs.length === 1 ? "run" : "runs"} ${runs.join(", ")}.`,
+            "Give the invitations new IDs, or clear the old run with `npm run reset -- --run <RUN-ID>`.",
+          ],
+          creator_emails_sent: 0,
+          existing_runs: runs,
+        },
+        { status: 409 },
+      );
+    }
 
     const startedAt = new Date();
     ({ sends } = await startRun(runId, campaign, result.creators, result.invitations));

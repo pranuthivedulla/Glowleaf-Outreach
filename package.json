@@ -9,7 +9,8 @@
     "test": "tsx --test tests/*.test.ts",
     "template": "tsx scripts/make-template.ts",
     "db:init": "tsx scripts/init-db.ts",
-    "spike": "tsx scripts/spike.ts"
+    "spike": "tsx scripts/spike.ts",
+    "reset": "tsx scripts/reset.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.1",

@@ -93,6 +93,20 @@ export function stateOf(row: InvitationRow): InviteState {
   };
 }
 
+/**
+ * Invite IDs already in the database, with the run that owns them.
+ *
+ * An invitation is inserted ON CONFLICT DO NOTHING, so re-uploading a roster used to leave
+ * every invitation attached to its original run and give the new run none at all — which
+ * came back as a successful upload with an empty summary. The upload route refuses instead.
+ */
+export async function existingInvites(ids: string[]): Promise<{ invite_id: string; run_id: string }[]> {
+  if (ids.length === 0) return [];
+  return (await sql()`
+    SELECT invite_id, run_id FROM invitations WHERE invite_id = ANY(${ids}) ORDER BY invite_id
+  `) as { invite_id: string; run_id: string }[];
+}
+
 export async function sendsToday(): Promise<number> {
   const rows = (await sql()`SELECT n FROM sends_today`) as { n: number }[];
   return rows[0]?.n ?? 0;

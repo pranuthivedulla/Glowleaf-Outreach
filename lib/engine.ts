@@ -259,26 +259,41 @@ export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summar
   return { sends, summaries };
 }
 
-/** Sends the summary once, and only when every invitation in the run is terminal (O5). */
+/**
+ * Sends the summary once, and only when every invitation in the run is terminal (O5).
+ *
+ * `summary_sent_at` is written after the send succeeds, never before. It used to be the
+ * lock: the row was stamped first and never unwound, so a single failed send — a Resend
+ * hiccup, the daily cap, a missing key — left the run looking finished while the manager
+ * had heard nothing, and no later tick would try again. A live run found exactly that.
+ *
+ * The lock is the claim inside `send()`, on (run_id, 'summary') in emails_sent, which is
+ * atomic and is released when a send fails. Two ticks at once therefore produce one email:
+ * one claims and sends, the other is told `already_sent`. Both then stamp the row, which is
+ * the same write twice.
+ */
 export async function maybeSendSummary(runId: string): Promise<string | null> {
   const rows = await invitationsForRun(runId);
   const asRows = rows.map((r: InvitationRow) => ({ invite_id: r.invite_id, state: stateOf(r) }));
   if (!allTerminal(asRows)) return null;
 
-  const claimed = (await sql()`
-    UPDATE runs SET summary_sent_at = now()
-    WHERE run_id = ${runId} AND summary_sent_at IS NULL
-    RETURNING run_id
-  `) as { run_id: string }[];
-  if (claimed.length === 0) return null; // another tick got there first
+  const done = (await sql()`
+    SELECT 1 FROM runs WHERE run_id = ${runId} AND summary_sent_at IS NOT NULL
+  `) as unknown[];
+  if (done.length > 0) return null;
 
   const text = buildSummary(asRows);
   const campaign = rows[0]?.campaign ?? runId;
   const manager = rows[0]?.manager_email;
+  if (!manager) return null; // validation guarantees one; without it there is nobody to tell
+
   const msg = composeSummary(text, campaign);
-  if (manager) {
-    await send({ invite_id: runId, type: "summary", to: manager, subject: msg.subject, text: msg.text });
-  }
+  const res = await send({ invite_id: runId, type: "summary", to: manager, subject: msg.subject, text: msg.text });
+
+  const delivered = res.sent || (!res.sent && res.reason === "already_sent");
+  if (!delivered) return null; // leave it unstamped; the next tick tries again
+
+  await sql()`UPDATE runs SET summary_sent_at = now() WHERE run_id = ${runId} AND summary_sent_at IS NULL`;
   return text;
 }
 

@@ -143,6 +143,7 @@ npm install
 cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
+npm run reset -- --all   # clears run data so a roster can be uploaded again
 npm test                 # 63 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
@@ -220,6 +221,23 @@ prints what to do.
 ap-southeast-1 (six tables and the sends_today view), a row written, read back and deleted.
 Pooled connection string, SSL on. `scripts/init-db.ts` had to lose its top-level await:
 the package is CommonJS and tsx will not transform it.
+
+**Full chain, 1 Dec 2026: the demo roster ran end to end** against live Neon and live
+Gemini in 43 seconds, and returned the eight-line summary above. Audited against the
+database afterwards: no `fee_offered` or `fee_agreed` anywhere above that creator's max
+(K1), and no email recorded against the opted-out creator (K2). Every send failed, as
+expected with no Resend key, and released its claim — so nothing is recorded as sent.
+
+That run found two more defects, both now fixed:
+
+- **The summary was marked sent although it never sent.** `summary_sent_at` was stamped
+  before the send and never unwound, so one Resend hiccup or a hit daily cap would have
+  left the run looking finished with the manager never told, and no tick retrying. The
+  claim inside `send()` is the lock now; the stamp is written only on success. Verified by
+  un-stamping the run and ticking with a failing sender: it stays unstamped.
+- **Re-uploading a roster returned an empty summary.** Invitations are inserted
+  `ON CONFLICT DO NOTHING`, so they stayed with the first run and the new run got none.
+  The upload is refused with a 409 naming the clashing IDs and the run that owns them.
 
 Spikes A, B and E are still blocked on a Resend account. F passes locally.
 
