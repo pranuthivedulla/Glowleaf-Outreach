@@ -14,6 +14,7 @@ import {
 } from "./rules";
 import { timers } from "./config";
 import { addressOf, inviteIdFromSubject } from "./webhook";
+import { stripQuoted } from "./replytext";
 import { lateReplies, simulationSchedule } from "./simulate";
 import { allTerminal, buildSummary } from "./summary";
 import { compose, composeSummary } from "./templates";
@@ -140,7 +141,11 @@ export async function handleReply(
   const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
   if (!creator) return { handled: false, note: `creator ${row.creator_id} missing`, sends: [] };
 
-  const { label, amount, fallback } = await labelReply(body);
+  // The quoted original is cut off before labelling: it contains our own fee, and the
+  // labeller cannot tell our words from theirs. raw_body keeps the whole message.
+  const written = stripQuoted(body);
+
+  const { label, amount, fallback } = await labelReply(written);
   const ageMinutes = row.invited_at ? (Date.now() - new Date(row.invited_at).getTime()) / 60_000 : 0;
   const disposition = dispositionFor(fallback, 1, ageMinutes, timers());
 
@@ -167,7 +172,7 @@ export async function handleReply(
     ON CONFLICT DO NOTHING
   `;
   await saveState(inviteId, outcome.state);
-  const sends = await dispatch(row, creator, outcome, body);
+  const sends = await dispatch(row, creator, outcome, written);
   return { handled: true, note: outcome.reason, sends };
 }
 
@@ -269,7 +274,8 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
       continue;
     }
 
-    const { label, amount, fallback } = await labelReply(p.raw_body ?? "");
+    const written = stripQuoted(p.raw_body ?? "");
+    const { label, amount, fallback } = await labelReply(written);
     const attempts = p.attempts + 1;
     const ageMinutes = state.invited_at ? (now.getTime() - new Date(state.invited_at).getTime()) / 60_000 : 0;
     const disposition = dispositionFor(fallback, attempts, ageMinutes, timers());
@@ -291,7 +297,7 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
       WHERE id = ${p.id}
     `;
     await saveState(p.invite_id, outcome.state);
-    sends.push(...(await dispatch(row, creator, outcome, p.raw_body ?? "")));
+    sends.push(...(await dispatch(row, creator, outcome, written)));
   }
 
   return sends;
