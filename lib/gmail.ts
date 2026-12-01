@@ -210,3 +210,31 @@ export async function listIncoming(query = "-from:me newer_than:2d", max = 25): 
   // Oldest first, so a creator who sent two replies has them applied in the order they wrote them.
   return out.sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
 }
+
+/**
+ * The inbox query.
+ *
+ * `-from:me newer_than:2d` alone fetched every newsletter and calendar invite in the
+ * mailbox — 21 messages to find 1 — and did it again every five minutes. Narrowing costs
+ * nothing in coverage because a reply can only reach us two ways: it carries [INV-xxx] in
+ * the subject, or it comes from a creator we have written to.
+ *
+ * The address list deliberately covers recent invitations rather than open ones, because a
+ * reply arriving after an invitation closes still has to reach the manager.
+ *
+ * Gmail caps query length, so the list is capped too; past that the subject clause still
+ * catches anything that kept its subject, which is the overwhelming majority.
+ */
+export const MAX_QUERY_ADDRESSES = 25;
+
+export function inboxQuery(creatorEmails: string[], days = 2): string {
+  const valid = creatorEmails
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^\s@"(),<>]+@[^\s@"(),<>]+\.[^\s@"(),<>]+$/.test(e));
+  const addresses = [...new Set(valid)].slice(0, MAX_QUERY_ADDRESSES);
+
+  const clauses = ["subject:INV-"];
+  if (addresses.length > 0) clauses.push(`from:(${addresses.join(" OR ")})`);
+
+  return `-from:me newer_than:${days}d (${clauses.join(" OR ")})`;
+}

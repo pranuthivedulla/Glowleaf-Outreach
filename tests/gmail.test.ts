@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { base64url, buildMessage, extractBody, fromBase64url, header } from "../lib/gmail.ts";
+import {
+  base64url, buildMessage, extractBody, fromBase64url, header, inboxQuery, MAX_QUERY_ADDRESSES,
+} from "../lib/gmail.ts";
 import { provider } from "../lib/email.ts";
 
 function b64url(s: string): string {
@@ -125,4 +127,41 @@ test("a first contact carries neither header, having nothing to reply to", () =>
   const raw = buildMessage({ to: "a@b.com", subject: "x", text: "y" });
   assert.ok(!raw.includes("In-Reply-To:"));
   assert.ok(!raw.includes("References:"));
+});
+
+/**
+ * The inbox query. A tick was reading 21 messages to find 1, every five minutes, because
+ * the query was "everything not from me in the last two days".
+ */
+test("the query looks for an invite id or a creator we have written to", () => {
+  const q = inboxQuery(["ananya@example.com", "dev@example.com"]);
+  assert.match(q, /^-from:me newer_than:2d /);
+  assert.match(q, /subject:INV-/);
+  assert.match(q, /from:\(ananya@example\.com OR dev@example\.com\)/);
+});
+
+test("with no creators on file it still catches anything carrying an invite id", () => {
+  const q = inboxQuery([]);
+  assert.equal(q, "-from:me newer_than:2d (subject:INV-)");
+});
+
+test("addresses are de-duplicated, lower-cased and capped", () => {
+  const q = inboxQuery(["A@b.com", "a@b.com", " A@B.com "]);
+  assert.equal(q.match(/a@b\.com/g)?.length, 1);
+
+  const many = Array.from({ length: 40 }, (_, i) => `c${i}@example.com`);
+  const capped = inboxQuery(many);
+  assert.equal(capped.match(/@example\.com/g)?.length, MAX_QUERY_ADDRESSES);
+  assert.match(capped, /subject:INV-/, "the subject clause still covers the rest");
+});
+
+test("an address that would break the query is left out rather than escaped badly", () => {
+  const q = inboxQuery(["ok@example.com", "not an address", "a(b)@example.com", ""]);
+  assert.match(q, /from:\(ok@example\.com\)/);
+  assert.ok(!q.includes("not an address"));
+  assert.ok(!q.includes("a(b)"));
+});
+
+test("the window is adjustable, because the cutoff is", () => {
+  assert.match(inboxQuery([], 7), /newer_than:7d/);
 });

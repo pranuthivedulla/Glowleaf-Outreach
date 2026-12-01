@@ -4,10 +4,10 @@
  */
 import {
   getCreator, getInvitation, invitationsForRun, openInvitationForEmail, openInvitations,
-  saveState, sql, stateOf, type InvitationRow,
+  recentCreatorEmails, saveState, sql, stateOf, type InvitationRow,
 } from "./db";
 import { provider, send } from "./email";
-import { listIncoming } from "./gmail";
+import { inboxQuery, listIncoming } from "./gmail";
 import { labelReply } from "./label";
 import {
   applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
@@ -206,7 +206,7 @@ export interface PolledReply {
 export async function pollInbox(): Promise<{ polled: number; replies: PolledReply[]; sends: SendLog[] }> {
   if (provider() !== "gmail") return { polled: 0, replies: [], sends: [] };
 
-  const mail = await listIncoming();
+  const mail = await listIncoming(inboxQuery(await recentCreatorEmails()));
   const out: PolledReply[] = [];
   const sends: SendLog[] = [];
 

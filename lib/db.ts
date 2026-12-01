@@ -127,6 +127,20 @@ export async function openInvitationForEmail(email: string): Promise<InvitationR
   return rows.length === 1 ? rows[0] : null;
 }
 
+/**
+ * Creators we have written to recently, so the inbox query can be narrowed to people who
+ * might actually be replying. Recent rather than open: a reply after the cutoff still has
+ * to reach the manager.
+ */
+export async function recentCreatorEmails(days = 7): Promise<string[]> {
+  const rows = (await sql()`
+    SELECT DISTINCT c.email
+    FROM invitations i JOIN creators c USING (creator_id)
+    WHERE i.invited_at > now() - make_interval(days => ${days})
+  `) as { email: string }[];
+  return rows.map((r) => r.email).filter(Boolean);
+}
+
 export async function sendsToday(): Promise<number> {
   const rows = (await sql()`SELECT n FROM sends_today`) as { n: number }[];
   return rows[0]?.n ?? 0;

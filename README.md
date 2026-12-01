@@ -159,7 +159,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 115 checks, no network, no keys needed
+npm test                 # 120 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -338,8 +338,13 @@ apply to it.
 
 ### Reading replies
 
-`pollInbox()` runs at the top of every tick, queries `-from:me newer_than:2d`, and feeds
-anything new to the same `handleReply` the webhook used. Nothing is marked read or moved —
+`pollInbox()` runs at the top of every tick and feeds anything new to the same `handleReply`
+the webhook used. The query is `-from:me newer_than:2d (subject:INV- OR from:(…creators…))`:
+a reply can only reach us carrying an invite id in its subject or coming from a creator we
+have written to, so anything else is somebody's newsletter. Unnarrowed it read 21 messages
+to find 1, every five minutes; narrowed it reads 3, and the tick went from 20 seconds to
+under 5. The address list covers recent invitations rather than open ones, because a reply
+arriving after the cutoff still has to reach the manager. Nothing is marked read or moved —
 the scope is read-only and your inbox is left as you keep it. A message is processed once
 because `replies.provider_id` is unique and holds the Gmail message id.
 
@@ -485,7 +490,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 115 checks with no network and no keys: the fee and status engine against
+`npm test` runs 120 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
