@@ -85,8 +85,7 @@ test("O6: the emailed summary and the response body are the same text", () => {
   ]);
   const email = composeSummary(lines, "Vitamin C serum launch");
   assert.ok(email.text.includes(lines), "the email carries the response body's lines verbatim");
-  for (const line of lines.split("
-")) assert.ok(email.text.includes(line), line);
+  for (const line of lines.split("\n")) assert.ok(email.text.includes(line), line);
 });
 
 test("the summary subject is exactly the brief's wording", () => {
