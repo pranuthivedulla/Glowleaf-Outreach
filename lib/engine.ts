@@ -3,15 +3,17 @@
  * this file is the only place that turns an Outcome into real emails and real rows.
  */
 import {
-  getCreator, getInvitation, invitationsForRun, openInvitations, saveState, sql, stateOf,
-  type InvitationRow,
+  getCreator, getInvitation, invitationsForRun, openInvitationForEmail, openInvitations,
+  saveState, sql, stateOf, type InvitationRow,
 } from "./db";
-import { send } from "./email";
+import { provider, send } from "./email";
+import { listIncoming } from "./gmail";
 import { labelReply } from "./label";
 import {
   applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
 } from "./rules";
 import { timers } from "./config";
+import { addressOf, inviteIdFromSubject } from "./webhook";
 import { lateReplies, simulationSchedule } from "./simulate";
 import { allTerminal, buildSummary } from "./summary";
 import { compose, composeSummary } from "./templates";
@@ -169,6 +171,67 @@ export async function handleReply(
   return { handled: true, note: outcome.reason, sends };
 }
 
+export interface PolledReply {
+  message_id: string;
+  invite_id: string | null;
+  from: string;
+  matched_by: string;
+  note: string;
+}
+
+/**
+ * Reads the inbox and feeds anything new to the same `handleReply` the webhook used.
+ *
+ * This is the whole inbound path under Gmail: no public endpoint, no signature, no fetch
+ * of a body the webhook declined to carry. It runs on the tick that already exists.
+ *
+ * Nothing is marked read or moved, so the scope stays read-only and the person's own inbox
+ * is left as they keep it. A message is processed once because `replies.provider_id` is
+ * unique and holds the Gmail message id.
+ */
+export async function pollInbox(): Promise<{ polled: number; replies: PolledReply[]; sends: SendLog[] }> {
+  if (provider() !== "gmail") return { polled: 0, replies: [], sends: [] };
+
+  const mail = await listIncoming();
+  const out: PolledReply[] = [];
+  const sends: SendLog[] = [];
+
+  for (const m of mail) {
+    const seen = (await sql()`SELECT 1 FROM replies WHERE provider_id = ${m.id}`) as unknown[];
+    if (seen.length > 0) continue;
+
+    const sender = addressOf(m.from);
+    let inviteId = inviteIdFromSubject(m.subject);
+    let matchedBy = "subject";
+
+    if (!inviteId && sender) {
+      const row = await openInvitationForEmail(sender);
+      if (row) {
+        inviteId = row.invite_id;
+        matchedBy = "sender";
+      }
+    }
+
+    if (!inviteId) {
+      // Someone else's mail, or a reply we cannot place. Left alone, and never answered.
+      out.push({
+        message_id: m.id,
+        invite_id: null,
+        from: m.from,
+        matched_by: "none",
+        note: "no invite id in the subject and no single open invitation for the sender",
+      });
+      continue;
+    }
+
+    const res = await handleReply(inviteId, m.body, m.id, false);
+    sends.push(...res.sends);
+    out.push({ message_id: m.id, invite_id: inviteId, from: m.from, matched_by: matchedBy, note: res.note });
+  }
+
+  return { polled: mail.length, replies: out, sends };
+}
+
 interface PendingReply {
   id: number;
   invite_id: string;
@@ -239,8 +302,25 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
  * complete. The order matters — a reply that becomes readable on this tick must be acted on
  * before the cutoff gets a chance to close its invitation.
  */
-export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summaries: string[] }> {
-  const sends: SendLog[] = await processPendingReplies(now);
+export async function tick(now = new Date()): Promise<{
+  sends: SendLog[]; summaries: string[]; polled?: number; inbox?: PolledReply[];
+}> {
+  // New mail first: a reply that arrived in the last five minutes must be acted on before
+  // the cutoff gets a chance to close the invitation it answers.
+  let polled = 0;
+  let inbox: PolledReply[] = [];
+  const sends: SendLog[] = [];
+  try {
+    const got = await pollInbox();
+    polled = got.polled;
+    inbox = got.replies;
+    sends.push(...got.sends);
+  } catch (e) {
+    // A Gmail outage must not stop the timers or the summary.
+    inbox = [{ message_id: "-", invite_id: null, from: "-", matched_by: "none", note: `inbox not read: ${String(e instanceof Error ? e.message : e).slice(0, 200)}` }];
+  }
+
+  sends.push(...(await processPendingReplies(now)));
 
   for (const row of await openInvitations()) {
     const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
@@ -257,7 +337,7 @@ export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summar
     const out = await maybeSendSummary(r.run_id);
     if (out) summaries.push(r.run_id);
   }
-  return { sends, summaries };
+  return { sends, summaries, polled, inbox };
 }
 
 /**

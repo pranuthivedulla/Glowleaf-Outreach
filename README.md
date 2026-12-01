@@ -143,8 +143,9 @@ npm install
 cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
+npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 68 checks, no network, no keys needed
+npm test                 # 77 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -243,7 +244,58 @@ That run found two more defects, both now fixed:
 
 Spikes A, B and E are still blocked on a Resend account. F passes locally.
 
-## Sending to real creators
+## Email: Gmail, not a domain
+
+Resend cannot email anyone but the account owner until a domain is verified, and this
+project has none. Gmail can, because we authenticate as the account itself — so invitations
+reach real addresses, and replies come back to the same inbox.
+
+That deletes the whole inbound webhook. There is no public endpoint to expose, no Svix
+signature to verify, and no second call to fetch a body the webhook would not carry. The
+scheduler tick that already runs every five minutes reads the inbox instead.
+
+Everything above the transport is unchanged. The opt-out check, the daily cap and the claim
+on `(invite_id, type)` live in `lib/email.ts` above the provider switch, and the rule engine
+does not know that email exists.
+
+### Setting it up
+
+In the Google Cloud console:
+
+1. Create a project and enable the Gmail API.
+2. OAuth consent screen: External, publishing status **Testing**, and add your own Gmail
+   address as a test user.
+3. Credentials: an OAuth client ID of type **Web application**, with
+   `http://127.0.0.1:5173/callback` as an authorised redirect URI.
+4. Put the client ID and secret in `.env`.
+
+Then:
+
+```bash
+npm run gmail-auth
+```
+
+It opens the consent screen, catches the redirect, writes `GMAIL_REFRESH_TOKEN` into `.env`
+and prints which mailbox you just authorised. Google will warn that the app is unverified —
+that is what a Testing-status app looks like; choose Advanced and continue.
+
+**The seven-day trap.** A Testing-status app issues refresh tokens that expire after seven
+days, and there is no way to extend that. Going to production would stop it, but Gmail's
+scopes are restricted, which means Google's verification review. So: run `npm run gmail-auth`
+again within a week of any run that matters. If a token has died, every send fails with
+`invalid_grant`, and the error says so in those words. Changing your Google password also
+invalidates it.
+
+### Reading replies
+
+`pollInbox()` runs at the top of every tick, queries `-from:me newer_than:2d`, and feeds
+anything new to the same `handleReply` the webhook used. Nothing is marked read or moved —
+the scope is read-only and your inbox is left as you keep it. A message is processed once
+because `replies.provider_id` is unique and holds the Gmail message id.
+
+Spike B no longer needs a deployed URL: `npm run spike -- B` reads the inbox from here.
+
+## Sending to real creators, through Resend
 
 While `RESEND_FROM` is a `resend.dev` address, Resend will only deliver to the account
 owner, so every creator email is redirected there. That is safe and it is also a dead end:
@@ -283,7 +335,7 @@ they have exactly one open invitation.
 
 ## Tests
 
-`npm test` runs 68 checks with no network and no keys: the fee and status engine against
+`npm test` runs 77 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

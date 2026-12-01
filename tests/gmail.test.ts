@@ -1,0 +1,110 @@
+/**
+ * The Gmail transport's pure parts: building a message, reading one back, and choosing
+ * which transport carries the mail. Nothing here touches the network.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { base64url, buildMessage, extractBody, fromBase64url, header } from "../lib/gmail.ts";
+import { provider } from "../lib/email.ts";
+
+function b64url(s: string): string {
+  return Buffer.from(s, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+test("base64url round-trips, and uses the url alphabet", () => {
+  const s = "subject?with/slashes+and=padding";
+  assert.equal(fromBase64url(base64url(s)), s);
+  assert.ok(!base64url("????").includes("+"));
+  assert.ok(!base64url("????").includes("/"));
+  assert.ok(!base64url("a").includes("="));
+});
+
+test("a message carries the headers Gmail needs, and the body survives", () => {
+  const raw = buildMessage({
+    to: "ananya@example.com",
+    subject: "[INV-001] Collaboration on Vitamin C serum launch",
+    text: "Hi Ananya,\n\nFee: INR 12,000\n",
+    replyTo: "glowleaf@abc123.resend.app",
+  });
+
+  assert.match(raw, /^To: ananya@example\.com\r\n/m);
+  assert.match(raw, /^Reply-To: glowleaf@abc123\.resend\.app\r\n/m);
+  assert.match(raw, /^Subject: \[INV-001\] Collaboration on Vitamin C serum launch\r\n/m);
+  assert.match(raw, /^Content-Type: text\/plain; charset="UTF-8"\r\n/m);
+
+  const body = raw.split("\r\n\r\n").slice(1).join("\r\n\r\n");
+  assert.equal(Buffer.from(body, "base64").toString("utf8"), "Hi Ananya,\n\nFee: INR 12,000\n");
+});
+
+test("Reply-To is left out when there is nowhere to reply to", () => {
+  const raw = buildMessage({ to: "a@b.com", subject: "x", text: "y" });
+  assert.ok(!raw.includes("Reply-To:"));
+});
+
+test("a non-ASCII subject is encoded rather than sent raw", () => {
+  const raw = buildMessage({ to: "a@b.com", subject: "[INV-001] ₹12,000 तय", text: "." });
+  assert.match(raw, /^Subject: =\?UTF-8\?B\?/m);
+  const encoded = raw.match(/^Subject: =\?UTF-8\?B\?(.+)\?=$/m)![1];
+  assert.equal(Buffer.from(encoded, "base64").toString("utf8"), "[INV-001] ₹12,000 तय");
+});
+
+test("the plain-text part is preferred, however deeply nested", () => {
+  const payload = {
+    mimeType: "multipart/mixed",
+    parts: [
+      { mimeType: "text/html", body: { data: b64url("<p>html version</p>") } },
+      {
+        mimeType: "multipart/alternative",
+        parts: [{ mimeType: "text/plain", body: { data: b64url("Yes, 12000 works") } }],
+      },
+    ],
+  };
+  assert.equal(extractBody(payload), "Yes, 12000 works");
+});
+
+test("an html-only reply is stripped rather than dropped", () => {
+  const payload = { mimeType: "text/html", body: { data: b64url("<div><p>Bhai 18k</p></div>") } };
+  assert.equal(extractBody(payload), "Bhai 18k");
+});
+
+test("a single-part plain message, and an empty one", () => {
+  assert.equal(extractBody({ mimeType: "text/plain", body: { data: b64url("ok") } }), "ok");
+  assert.equal(extractBody(undefined), "");
+  assert.equal(extractBody({ mimeType: "text/plain" }), "", "E8: an empty reply is read as empty, not a crash");
+});
+
+test("headers are found whatever case Gmail returns them in", () => {
+  const msg = {
+    id: "1",
+    threadId: "1",
+    payload: { headers: [{ name: "From", value: "Ananya <a@b.com>" }, { name: "SUBJECT", value: "Re: [INV-001] hi" }] },
+  };
+  assert.equal(header(msg, "from"), "Ananya <a@b.com>");
+  assert.equal(header(msg, "Subject"), "Re: [INV-001] hi");
+  assert.equal(header(msg, "Bcc"), "");
+});
+
+test("the transport defaults to Gmail when a refresh token exists", () => {
+  const saved = [process.env.EMAIL_PROVIDER, process.env.GMAIL_REFRESH_TOKEN];
+  try {
+    delete process.env.EMAIL_PROVIDER;
+
+    process.env.GMAIL_REFRESH_TOKEN = "1//token";
+    assert.equal(provider(), "gmail");
+
+    delete process.env.GMAIL_REFRESH_TOKEN;
+    assert.equal(provider(), "resend", "without a token there is nothing to authenticate with");
+
+    process.env.EMAIL_PROVIDER = "resend";
+    process.env.GMAIL_REFRESH_TOKEN = "1//token";
+    assert.equal(provider(), "resend", "an explicit choice wins");
+
+    process.env.EMAIL_PROVIDER = "nonsense";
+    assert.equal(provider(), "gmail", "an unknown name falls back to what is configured");
+  } finally {
+    delete process.env.EMAIL_PROVIDER;
+    delete process.env.GMAIL_REFRESH_TOKEN;
+    if (saved[0] !== undefined) process.env.EMAIL_PROVIDER = saved[0];
+    if (saved[1] !== undefined) process.env.GMAIL_REFRESH_TOKEN = saved[1];
+  }
+});

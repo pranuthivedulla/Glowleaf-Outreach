@@ -1,14 +1,19 @@
 /**
- * Sending. Three guards sit in front of Resend, in this order:
+ * Sending. Three guards sit in front of the transport, in this order:
  *   K2  never email a creator who asked not to be contacted again
  *   cap never exceed DAILY_SEND_CAP
  *   once never send the same (invite_id, type) twice, however many ticks run at once (E10, E11)
  *
- * Redirect: while RESEND_FROM is still Resend's test sender, creator addresses are not
+ * The transport is Gmail or Resend, chosen by provider(). The guards above do not care
+ * which: they are about who may be emailed and how often, not about how it travels.
+ *
+ * Resend only: while RESEND_FROM is still Resend's test sender, creator addresses are not
  * reachable, so every message goes to MANAGER_TEST_EMAIL with the intended recipient named
- * in the first line of the body. The subject is never altered (O2).
+ * in the first line of the body. The subject is never altered (O2). Gmail needs none of
+ * this, because it can send to anyone.
  */
 import { sql } from "./db";
+import { sendMail } from "./gmail";
 import type { EmailType } from "./types";
 
 const RESEND_URL = "https://api.resend.com/emails";
@@ -29,6 +34,17 @@ export type SendResult =
 
 export function isTestSender(from = process.env.RESEND_FROM ?? ""): boolean {
   return /resend\.dev$/i.test(from.replace(/^.*<|>$/g, "").trim());
+}
+
+/**
+ * Which transport carries the mail. Gmail unless told otherwise, because Resend cannot
+ * reach anyone but the account owner without a verified domain, and this project has none.
+ * Everything above this line — the opt-out check, the cap, the claim — is the same either way.
+ */
+export function provider(): "gmail" | "resend" {
+  const named = (process.env.EMAIL_PROVIDER ?? "").trim().toLowerCase();
+  if (named === "gmail" || named === "resend") return named;
+  return process.env.GMAIL_REFRESH_TOKEN ? "gmail" : "resend";
 }
 
 function dailyCap(): number {
@@ -64,6 +80,26 @@ export async function send(req: SendRequest): Promise<SendResult> {
   let to = req.to;
   let text = req.text;
   let redirected: string | undefined;
+
+  if (provider() === "gmail") {
+    try {
+      const sent = await sendMail({
+        to,
+        subject: req.subject,
+        text,
+        replyTo: process.env.RESEND_REPLY_TO?.trim() || undefined,
+      });
+      await sql()`
+        UPDATE emails_sent SET provider_id = ${sent.id}, sent_at = now()
+        WHERE invite_id = ${req.invite_id} AND type = ${req.type} AND provider_id IS NULL
+      `;
+      return { sent: true, provider_id: sent.id };
+    } catch (e) {
+      await release(req); // E10: a failed send must be retryable
+      return { sent: false, reason: "error", detail: String(e instanceof Error ? e.message : e).slice(0, 300) };
+    }
+  }
+
   if (isTestSender()) {
     const owner = process.env.MANAGER_TEST_EMAIL;
     if (!owner) {

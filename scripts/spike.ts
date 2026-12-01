@@ -31,8 +31,23 @@ const need = (k: string): string => {
 };
 
 async function spikeA() {
-  need("RESEND_API_KEY");
-  const to = need("MANAGER_TEST_EMAIL");
+  const { provider } = await import("../lib/email.ts");
+  const to = process.argv[3] || need("MANAGER_TEST_EMAIL");
+
+  if (provider() === "gmail") {
+    const { sendMail, profileEmail } = await import("../lib/gmail.ts");
+    const me = await profileEmail();
+    const sent = await sendMail({
+      to,
+      subject: "[INV-TEST] Glowleaf outreach spike A",
+      text: "Spike A: Gmail can send. Reply to this message to exercise spike B.",
+      replyTo: process.env.RESEND_REPLY_TO || undefined,
+    });
+    console.log(`Spike A (gmail): sent as ${me}, message ${sent.id}`);
+    console.log(`PASS: check ${to}, then reply to it and run: npm run spike -- B`);
+    return;
+  }
+
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${need("RESEND_API_KEY")}`, "Content-Type": "application/json" },
@@ -43,8 +58,30 @@ async function spikeA() {
       text: "Spike A: Resend can send. Reply to this message to exercise spike B.",
     }),
   });
-  console.log("Spike A:", res.status, await res.text());
+  console.log("Spike A (resend):", res.status, await res.text());
   console.log(res.ok ? `PASS: check ${to}` : "FAIL");
+}
+
+async function spikeB() {
+  const { provider } = await import("../lib/email.ts");
+  if (provider() !== "gmail") {
+    console.log("Spike B under Resend runs against the deployed app: reply to the spike A email, then look for POST /api/inbound in Vercel's logs.");
+    return;
+  }
+  const { listIncoming } = await import("../lib/gmail.ts");
+  const { inviteIdFromSubject, addressOf } = await import("../lib/webhook.ts");
+  const mail = await listIncoming();
+  console.log(`Spike B (gmail): ${mail.length} message(s) from other people in the last 2 days
+`);
+  for (const m of mail) {
+    console.log(`  from:    ${m.from}`);
+    console.log(`  address: ${addressOf(m.from) ?? "(unreadable)"}`);
+    console.log(`  subject: ${m.subject}`);
+    console.log(`  invite:  ${inviteIdFromSubject(m.subject) ?? "(none in subject, would match by sender)"}`);
+    console.log(`  body:    ${m.body.replace(/\s+/g, " ").slice(0, 100)}`);
+    console.log("");
+  }
+  console.log(mail.length > 0 ? "PASS: the inbox is readable and bodies come through" : "No mail found. Reply to the spike A email first.");
 }
 
 const SAMPLES = [
@@ -98,14 +135,10 @@ async function spikeF() {
 }
 
 const which = (process.argv[2] ?? "").toUpperCase();
-const runners: Record<string, () => Promise<void>> = { A: spikeA, C: spikeC, D: spikeD, F: spikeF };
+const runners: Record<string, () => Promise<void>> = { A: spikeA, B: spikeB, C: spikeC, D: spikeD, F: spikeF };
 
-if (which === "B" || which === "E") {
-  console.log(
-    which === "B"
-      ? "Spike B runs against the deployed app: reply to the spike A email from your own inbox, then check Vercel's logs for POST /api/inbound and the 200."
-      : "Spike E runs on GitHub: set the APP_URL and CHECK_ENDPOINT_SECRET secrets, then run the 'outreach check' workflow by hand and read its log.",
-  );
+if (which === "E") {
+  console.log("Spike E runs on GitHub: set the APP_URL and CHECK_ENDPOINT_SECRET secrets, then run the 'outreach check' workflow by hand and read its log.");
 } else if (runners[which]) {
   runners[which]().catch((e) => {
     console.error("FAIL:", e.message ?? e);
