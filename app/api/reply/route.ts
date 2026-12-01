@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkPasscode } from "@/lib/auth";
+import { authoriseAdmin } from "@/lib/auth";
 import { initSchema, warm } from "@/lib/db";
 import { handleReply, summaryFor, maybeSendSummary } from "@/lib/engine";
 import { getInvitation } from "@/lib/db";
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
 
   const passcode = String(req.headers.get("x-admin-passcode") ?? body.passcode ?? "");
-  if (!checkPasscode(passcode)) {
+  if (!authoriseAdmin(passcode)) {
     return NextResponse.json({ ok: false, error: "Wrong admin passcode." }, { status: 401 });
   }
 

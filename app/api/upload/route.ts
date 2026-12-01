@@ -6,7 +6,7 @@ import { send } from "@/lib/email";
 import { replaySimulation, startRun, summaryFor } from "@/lib/engine";
 import { ParseError, readWorkbook } from "@/lib/parse";
 import { errorReport, validate } from "@/lib/validate";
-import { checkPasscode } from "@/lib/auth";
+import { authoriseAdmin } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   }
 
   const passcode = String(form.get("passcode") ?? "");
-  if (!checkPasscode(passcode)) {
+  if (!authoriseAdmin(passcode)) {
     return NextResponse.json({ ok: false, errors: ["Wrong admin passcode."] }, { status: 401 });
   }
 

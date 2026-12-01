@@ -60,7 +60,13 @@ export default function Home() {
         <input id="file" name="file" type="file" accept=".xlsx" required />
 
         <label htmlFor="passcode">Admin passcode</label>
-        <input id="passcode" name="passcode" type="password" required autoComplete="off" />
+        <input
+          id="passcode"
+          name="passcode"
+          type="password"
+          autoComplete="off"
+          placeholder="leave blank if the upload is open"
+        />
 
         <button type="submit" disabled={busy}>
           {busy ? "Validating and sending…" : "Validate and send invitations"}

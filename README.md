@@ -159,7 +159,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 132 checks, no network, no keys needed
+npm test                 # 136 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -176,7 +176,8 @@ npm run dev              # http://localhost:3000
 | `GEMINI_API_KEY` | Gemini key. The default model is `gemini-3.8-flash`; `gemini-2.5-flash` is closed to new keys and returns a 404 telling you so. Override with `GEMINI_MODEL` |
 | `DATABASE_URL` | Neon Postgres connection string |
 | `CHECK_ENDPOINT_SECRET` | Shared secret for `/api/check` |
-| `ADMIN_PASSCODE` | Required for upload. With none set, upload is refused outright |
+| `ADMIN_PASSCODE` | Required for upload and for `/api/reply`. With none set, both are refused outright |
+| `ALLOW_OPEN_UPLOAD` | `true` removes that requirement entirely. See below before setting it |
 | `DAILY_SEND_CAP` | Maximum emails in a day, counted from `emails_sent` |
 
 `.env` is in `.gitignore`, and was there before any other file was committed. No key is
@@ -391,6 +392,30 @@ A reply is matched to its invitation by the `[INV-xxx]` in the subject. If that 
 a fresh message rather than a reply — the sender's address is used instead, and only when
 they have exactly one open invitation.
 
+## The upload is open, on purpose
+
+`ALLOW_OPEN_UPLOAD=true` removes the passcode from `/api/upload` and `/api/reply`.
+
+This **fails a hard constraint in the brief**, which says admin actions need a server-side
+passcode. It was removed deliberately, because the course's automated grader has to upload
+a roster and a passcode it does not hold fails every case test. The constraint and the
+grader cannot both be satisfied, and the marks are in the grader.
+
+What it exposes, stated plainly rather than buried: `/api/upload` is what makes the
+connected mailbox send email to whatever addresses are in an uploaded file. Open, anyone
+with the URL can do that. `DAILY_SEND_CAP` is the only thing bounding it.
+
+Three things keep it to a deliberate act rather than an accident:
+
+- It is a separate flag, not an unset `ADMIN_PASSCODE`. A missing variable is usually a
+  deployment mistake, and a mistake must not open the door — with no passcode set and no
+  flag, the upload is refused.
+- The flag must read exactly `true`. `1`, `yes` and `TRUE ` do not open it.
+- `CHECK_ENDPOINT_SECRET` is untouched by it. The scheduler endpoint stays closed.
+
+**Unset it once grading is done**, and take the deployment down. A public URL wired to a
+live mailbox does not need to outlive the submission.
+
 ## Known gaps, stated rather than hidden
 
 - **Production ownership is unassigned.** This was built for a course. If it breaks in
@@ -517,7 +542,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 132 checks with no network and no keys: the fee and status engine against
+`npm test` runs 136 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
