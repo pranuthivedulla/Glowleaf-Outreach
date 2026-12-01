@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { initSchema, warm } from "@/lib/db";
+import { initSchema, openInvitationForEmail, warm } from "@/lib/db";
 import { fetchInboundBody } from "@/lib/email";
 import { handleReply } from "@/lib/engine";
-import { inviteIdFromSubject, verifySvix } from "@/lib/webhook";
+import { addressOf, inviteIdFromSubject, verifySvix } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -31,15 +31,32 @@ export async function POST(req: NextRequest) {
   const data = payload.data ?? {};
   const emailId = String(data.email_id ?? data.id ?? "");
   const subject = String(data.subject ?? "");
-  const inviteId = inviteIdFromSubject(subject);
-
-  if (!inviteId) {
-    // Nothing to attach this to. Logged by the 200 body; no email is sent (E9).
-    return NextResponse.json({ ok: true, handled: false, note: `no invite id in subject "${subject}"` });
-  }
 
   await warm();
   await initSchema();
+
+  // Normally the invite id rides along in the subject. When it does not — a fresh message
+  // instead of a reply, a client that rewrote the subject — fall back to who sent it.
+  let inviteId = inviteIdFromSubject(subject);
+  let matchedBy = "subject";
+
+  if (!inviteId) {
+    const sender = addressOf(data.from);
+    const row = sender ? await openInvitationForEmail(sender) : null;
+    if (row) {
+      inviteId = row.invite_id;
+      matchedBy = `sender ${sender}`;
+    } else {
+      // Nothing to attach this to. Reported in the body; no email is sent (E9).
+      return NextResponse.json({
+        ok: true,
+        handled: false,
+        note: sender
+          ? `no invite id in subject "${subject}", and ${sender} has no single open invitation`
+          : `no invite id in subject "${subject}", and no usable sender address`,
+      });
+    }
+  }
 
   let body = "";
   try {
@@ -52,5 +69,5 @@ export async function POST(req: NextRequest) {
   }
 
   const out = await handleReply(inviteId, body, emailId || null);
-  return NextResponse.json({ ok: true, ...out });
+  return NextResponse.json({ ok: true, matched_by: matchedBy, invite_id: inviteId, ...out });
 }

@@ -11,6 +11,7 @@ import { labelReply } from "./label";
 import {
   applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
 } from "./rules";
+import { timers } from "./config";
 import { lateReplies, simulationSchedule } from "./simulate";
 import { allTerminal, buildSummary } from "./summary";
 import { compose, composeSummary } from "./templates";
@@ -139,7 +140,7 @@ export async function handleReply(
 
   const { label, amount, fallback } = await labelReply(body);
   const ageMinutes = row.invited_at ? (Date.now() - new Date(row.invited_at).getTime()) / 60_000 : 0;
-  const disposition = dispositionFor(fallback, 1, ageMinutes);
+  const disposition = dispositionFor(fallback, 1, ageMinutes, timers());
 
   // The labeller failed. The creator said something; we do not yet know what. Park it and
   // let the next tick try again rather than spending their one clarification on our outage.
@@ -208,7 +209,7 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
     const { label, amount, fallback } = await labelReply(p.raw_body ?? "");
     const attempts = p.attempts + 1;
     const ageMinutes = state.invited_at ? (now.getTime() - new Date(state.invited_at).getTime()) / 60_000 : 0;
-    const disposition = dispositionFor(fallback, attempts, ageMinutes);
+    const disposition = dispositionFor(fallback, attempts, ageMinutes, timers());
 
     if (disposition.kind === "defer") {
       await sql()`UPDATE replies SET attempts = ${attempts}, decision = ${disposition.reason} WHERE id = ${p.id}`;
@@ -244,7 +245,7 @@ export async function tick(now = new Date()): Promise<{ sends: SendLog[]; summar
   for (const row of await openInvitations()) {
     const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
     if (!creator) continue;
-    const outcome = applyTimers(stateOf(row), creator, now);
+    const outcome = applyTimers(stateOf(row), creator, now, timers());
     if (outcome.send.length === 0 && outcome.state.status === row.status) continue;
     await saveState(row.invite_id, outcome.state);
     sends.push(...(await dispatch(row, creator, outcome)));
@@ -330,7 +331,7 @@ export async function replaySimulation(
   const timeline: SimulationEvent[] = [];
   const at = (minutes: number) => new Date(startedAt.getTime() + minutes * 60_000);
 
-  for (const step of simulationSchedule(replies)) {
+  for (const step of simulationSchedule(replies, timers())) {
     // Timers first: a creator silent at minute 61 is reminded before anyone else answers.
     const timed = await tick(at(step.at_minutes));
     sends.push(...timed.sends);
@@ -356,7 +357,7 @@ export async function replaySimulation(
   return {
     sends,
     timeline,
-    late: lateReplies(replies).map((r) => `${r.invite_id} at ${r.at_minutes} minutes`),
+    late: lateReplies(replies, timers()).map((r) => `${r.invite_id} at ${r.at_minutes} minutes`),
     stalled,
   };
 }

@@ -77,6 +77,19 @@ export async function send(req: SendRequest): Promise<SendResult> {
     }
   }
 
+  /*
+   * Where a reply goes.
+   *
+   * A creator replies to whatever address the message came from. Once RESEND_FROM is a
+   * verified domain, that domain has no inbox unless its MX records point at Resend — so
+   * without this, every reply would be delivered nowhere and the whole inbound half of the
+   * system would be silently dead.
+   *
+   * RESEND_REPLY_TO is the Resend inbound address, on the .resend.app subdomain, which
+   * needs no domain of its own. Unset, no reply_to is sent and replies go to the From.
+   */
+  const replyTo = process.env.RESEND_REPLY_TO?.trim();
+
   try {
     const res = await fetch(RESEND_URL, {
       method: "POST",
@@ -84,7 +97,13 @@ export async function send(req: SendRequest): Promise<SendResult> {
         Authorization: `Bearer ${process.env.RESEND_API_KEY ?? ""}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from: process.env.RESEND_FROM, to: [to], subject: req.subject, text }),
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM,
+        to: [to],
+        subject: req.subject,
+        text,
+        ...(replyTo ? { reply_to: replyTo } : {}),
+      }),
     });
     if (!res.ok) {
       const detail = await res.text();

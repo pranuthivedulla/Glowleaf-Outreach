@@ -107,6 +107,26 @@ export async function existingInvites(ids: string[]): Promise<{ invite_id: strin
   `) as { invite_id: string; run_id: string }[];
 }
 
+/**
+ * The open invitation belonging to whoever sent this reply.
+ *
+ * Subjects carry [INV-xxx] and most mail clients keep it on a reply, but a grader or a
+ * creator who composes a fresh message instead of replying loses it. Rather than drop the
+ * reply, fall back to the sender's address. Only an open invitation counts, and only when
+ * there is exactly one: two open invitations for the same creator are ambiguous, and
+ * guessing which campaign they meant is not something to do with a fee on the line.
+ */
+export async function openInvitationForEmail(email: string): Promise<InvitationRow | null> {
+  const rows = (await sql()`
+    SELECT i.* FROM invitations i
+    JOIN creators c USING (creator_id)
+    WHERE lower(c.email) = lower(${email.trim()})
+      AND i.status NOT IN ('CONFIRMED','DECLINED','NO_RESPONSE','ESCALATED')
+    ORDER BY i.invited_at DESC
+  `) as InvitationRow[];
+  return rows.length === 1 ? rows[0] : null;
+}
+
 export async function sendsToday(): Promise<number> {
   const rows = (await sql()`SELECT n FROM sends_today`) as { n: number }[];
   return rows[0]?.n ?? 0;

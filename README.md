@@ -144,7 +144,7 @@ cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 63 checks, no network, no keys needed
+npm test                 # 68 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -155,7 +155,9 @@ npm run dev              # http://localhost:3000
 | `RESEND_API_KEY` | Resend API key |
 | `RESEND_WEBHOOK_SECRET` | Svix signing secret for the inbound webhook (`whsec_…`) |
 | `RESEND_FROM` | Sender address. While this is a `resend.dev` address, every message is redirected to `MANAGER_TEST_EMAIL`, because Resend's test sender only delivers to the account owner |
+| `RESEND_REPLY_TO` | The Resend inbound address (`…@….resend.app`). Set as Reply-To on every email, so replies reach the webhook even when `RESEND_FROM` is a domain with no inbox of its own. Unset, replies go to the From address |
 | `MANAGER_TEST_EMAIL` | The owner's address: test destination and validation-error recipient |
+| `REMINDER_MINUTES`, `NO_RESPONSE_MINUTES` | Optional, default 60 and 120. Widen them when a real person will be replying hours after the upload |
 | `GEMINI_API_KEY` | Gemini key. The default model is `gemini-3.8-flash`; `gemini-2.5-flash` is closed to new keys and returns a 404 telling you so. Override with `GEMINI_MODEL` |
 | `DATABASE_URL` | Neon Postgres connection string |
 | `CHECK_ENDPOINT_SECRET` | Shared secret for `/api/check` |
@@ -241,6 +243,27 @@ That run found two more defects, both now fixed:
 
 Spikes A, B and E are still blocked on a Resend account. F passes locally.
 
+## Sending to real creators
+
+While `RESEND_FROM` is a `resend.dev` address, Resend will only deliver to the account
+owner, so every creator email is redirected there. That is safe and it is also a dead end:
+nobody else can receive an invitation, so nobody else can reply.
+
+To email real addresses — a grader's, a creator's — a domain must be verified in Resend and
+`RESEND_FROM` set to an address on it. The redirect then switches itself off, because it
+only triggers on a `resend.dev` sender. Two things to set at the same time:
+
+- **`RESEND_REPLY_TO`**, to the `.resend.app` inbound address. A verified sending domain
+  has no inbox unless its MX records point at Resend, so without a Reply-To every reply
+  would be delivered nowhere.
+- **`REMINDER_MINUTES` and `NO_RESPONSE_MINUTES`**, if whoever is replying might take
+  longer than two hours. Past the cutoff an invitation is closed and a later reply is
+  logged and ignored, which is correct behaviour and useless as a test.
+
+A reply is matched to its invitation by the `[INV-xxx]` in the subject. If that is missing —
+a fresh message rather than a reply — the sender's address is used instead, and only when
+they have exactly one open invitation.
+
 ## Known gaps, stated rather than hidden
 
 - **Production ownership is unassigned.** This was built for a course. If it breaks in
@@ -260,7 +283,7 @@ Spikes A, B and E are still blocked on a Resend account. F passes locally.
 
 ## Tests
 
-`npm test` runs 63 checks with no network and no keys: the fee and status engine against
+`npm test` runs 68 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
