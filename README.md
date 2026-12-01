@@ -242,7 +242,19 @@ That run found two more defects, both now fixed:
   `ON CONFLICT DO NOTHING`, so they stayed with the first run and the new run got none.
   The upload is refused with a 409 naming the clashing IDs and the run that owns them.
 
-Spikes A, B and E are still blocked on a Resend account. F passes locally.
+**Spike A, sending: passed, 1 Dec 2026.** Two real emails sent through the Gmail API as
+`pranuthi_vedulla@pg27.mesaschool.co`, one to itself and one to an outside address, both
+delivered, both with an `[INV-TEST]` subject.
+
+**Spike B, reading replies: partly verified, 1 Dec 2026.** Proven: the inbox is readable,
+message bodies are extracted from their MIME parts, subjects are parsed and `[INV-xxx]` is
+found. Not proven: a reply from an address the system does not own being picked up and
+acted on. The test reply came from the sending account itself, which `-from:me` correctly
+filters out, so the path a grader will actually exercise has not been run end to end. It is
+the one gap worth closing before a graded run — send an invitation to an address someone
+else controls and reply from there.
+
+**Spike E, the scheduler:** still needs a deployment to call.
 
 ## Email: Gmail, not a domain
 
