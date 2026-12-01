@@ -48,10 +48,11 @@ export default function Home() {
 
   return (
     <>
-      <h1>Upload a campaign roster</h1>
+      <h1>Upload a campaign roster.</h1>
       <p className="lede">
-        Two sheets, <code>Creators</code> and <code>Invitations</code>. Every creator is invited at their
-        standard fee. You hear back once, with every invitation confirmed or accounted for.
+        Two sheets — <code>Creators</code> and <code>Invitations</code>. Every creator is invited at
+        their standard fee. You hear back once, with every invitation confirmed or accounted for, and
+        you are never asked to approve a fee that is already on file.
       </p>
 
       <form onSubmit={onSubmit}>
@@ -67,40 +68,44 @@ export default function Home() {
       </form>
 
       {res && !res.ok && (
-        <>
+        <section>
           <h2>Nothing was sent to any creator</h2>
-          <div className="card errors">
+          <div className="notice bad">
             <ul>
               {(res.errors ?? ["Unknown error."]).map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
             </ul>
           </div>
-        </>
+        </section>
       )}
 
       {res && res.ok && (
         <>
-          <h2>
-            {res.campaign} <span className="tag">{res.run_id}</span>
-          </h2>
-          <p className="lede">
-            {res.invitations} invitations to {res.creators} creators on file. Reminders go out at 60 minutes,
-            and anything unanswered at two hours is marked NO_RESPONSE. The summary is emailed once everything
-            is settled.
-          </p>
+          <section>
+            <h2>
+              {res.campaign} <span className="tag">{res.run_id}</span>
+            </h2>
+            <p className="meta">
+              {res.invitations} invitations to {res.creators} creators on file. One reminder at 60
+              minutes; anything unanswered at two hours is closed as NO_RESPONSE. The summary is
+              emailed once every invitation is settled.
+            </p>
 
-          {res.simulated && (
-            <div className="card errors">
-              <strong>Simulated run.</strong> {res.simulation_note}
-            </div>
-          )}
+            {res.simulated && (
+              <div className="notice warn">
+                <strong>Simulated run.</strong> {res.simulation_note}
+              </div>
+            )}
+          </section>
 
-          <h2>{res.summary_complete ? "Summary" : "Summary so far"}</h2>
-          <pre>{res.summary}</pre>
+          <section>
+            <h2>{res.summary_complete ? "Summary" : "Summary so far"}</h2>
+            <pre>{res.summary}</pre>
+          </section>
 
           {res.stalled && res.stalled.length > 0 && (
-            <div className="card errors">
+            <div className="notice bad">
               Still open at the end of the simulation, so no summary email was sent:{" "}
               {res.stalled.join(", ")}. Every invitation should be closed by the two-hour cutoff, so
               this is a fault worth reporting rather than something the sheet did wrong.
@@ -108,59 +113,69 @@ export default function Home() {
           )}
 
           {res.late_replies && res.late_replies.length > 0 && (
-            <div className="card errors">
-              Replies timed at or after the two-hour cutoff, so the invitation was already closed when
-              they arrived: {res.late_replies.join(", ")}.
+            <div className="notice warn">
+              Replies timed at or after the two-hour cutoff, so the invitation was already closed
+              when they arrived: {res.late_replies.join(", ")}.
             </div>
           )}
 
           {res.timeline && res.timeline.length > 0 && (
-            <>
+            <section>
               <h2>What the replies did</h2>
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>At</th>
+                      <th>Invitation</th>
+                      <th>Reply</th>
+                      <th>Decision</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {res.timeline.map((t, i) => (
+                      <tr key={i}>
+                        <td>{t.at_minutes}m</td>
+                        <td>{t.invite_id}</td>
+                        <td>{t.reply}</td>
+                        <td>{t.outcome}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section>
+            <h2>Emails</h2>
+            <div className="scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>At</th>
                     <th>Invitation</th>
-                    <th>Reply</th>
-                    <th>Decision</th>
+                    <th>Type</th>
+                    <th>To</th>
+                    <th>Result</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {res.timeline.map((t, i) => (
+                  {(res.sends ?? []).map((s, i) => (
                     <tr key={i}>
-                      <td>{t.at_minutes}m</td>
-                      <td>{t.invite_id}</td>
-                      <td>{t.reply}</td>
-                      <td>{t.outcome}</td>
+                      <td>{s.invite_id}</td>
+                      <td>{s.type}</td>
+                      <td>{s.to}</td>
+                      <td>
+                        <span className={`pill ${s.result.startsWith("sent") ? "confirmed" : "declined"}`}>
+                          {s.result}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </>
-          )}
-
-          <h2>Emails</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Invitation</th>
-                <th>Type</th>
-                <th>To</th>
-                <th>Result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(res.sends ?? []).map((s, i) => (
-                <tr key={i}>
-                  <td>{s.invite_id}</td>
-                  <td>{s.type}</td>
-                  <td>{s.to}</td>
-                  <td>{s.result}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            </div>
+          </section>
         </>
       )}
     </>

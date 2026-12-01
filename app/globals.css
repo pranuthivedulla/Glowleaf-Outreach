@@ -1,104 +1,287 @@
+/*
+ * Glowleaf's own identity: pale blush and lilac grounds, saturated accents, near-black
+ * text, heavy rounded type. The register is borrowed from the brightly-coloured end of
+ * skincare branding; the marks, colours and wording are Glowleaf's own.
+ *
+ * The accent set earns its keep on statuses — confirmed, declined, no response and
+ * escalated each get their own colour, so a run reads at a glance instead of being
+ * four lines of identical grey.
+ */
+
 :root {
-  --ink: #1d2321;
-  --muted: #6b7a74;
-  --line: #dde5e1;
-  --bg: #fbfcfb;
-  --leaf: #2f6b4f;
-  --leaf-soft: #eaf3ee;
-  --warn: #8a3a2e;
+  --ink: #17161c;
+  --ink-soft: #655f73;
+
+  --paper: #fdfbff;
+  --blush: #fdeef4;
+  --lilac: #f3ecfd;
+  --line: #ebe4f3;
+
+  --leaf: #0e9f6e;
+  --leaf-deep: #077a53;
+  --leaf-wash: #e3f7ee;
+
+  --berry: #e8457b;
+  --berry-wash: #fde7ef;
+
+  --marigold: #f6a609;
+  --marigold-wash: #fdf0d7;
+
+  --sky: #3aa0e8;
+  --sky-wash: #e4f2fd;
+
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 1px 2px rgba(23, 22, 28, 0.04), 0 8px 24px -12px rgba(23, 22, 28, 0.18);
+
   color-scheme: light;
 }
 
 * { box-sizing: border-box; }
 
+html { -webkit-text-size-adjust: 100%; }
+
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 420px at 12% -8%, var(--blush), transparent 70%),
+    radial-gradient(900px 380px at 92% -4%, var(--lilac), transparent 70%),
+    var(--paper);
   color: var(--ink);
-  font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  letter-spacing: -0.005em;
 }
+
+/* ---- header ---------------------------------------------------------- */
 
 header {
   display: flex;
-  align-items: baseline;
-  gap: 1.5rem;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--line);
-  background: #fff;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1.15rem 1.5rem;
+  max-width: 62rem;
+  margin: 0 auto;
 }
 
-header strong { color: var(--leaf); }
-header nav { margin-left: auto; display: flex; gap: 1rem; }
-header nav a, a { color: var(--leaf); }
+.mark { display: block; flex: none; }
+
+.wordmark {
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.wordmark span { color: var(--leaf); }
+
+header nav {
+  margin-left: auto;
+  display: flex;
+  gap: 0.35rem;
+}
+
+header nav a {
+  color: var(--ink-soft);
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+}
+header nav a:hover { background: #fff; color: var(--ink); }
+
+/* ---- layout ---------------------------------------------------------- */
 
 main {
-  max-width: 54rem;
+  max-width: 62rem;
   margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+  padding: 1rem 1.5rem 4rem;
 }
 
 footer {
-  max-width: 54rem;
+  max-width: 62rem;
   margin: 0 auto;
-  padding: 0 1.5rem 3rem;
-  color: var(--muted);
-  font-size: 0.85rem;
+  padding: 0 1.5rem 3.5rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
 }
 
-h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
-h2 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
-p.lede { color: var(--muted); margin-top: 0; }
+h1 {
+  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+  margin: 1rem 0 0.5rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  margin: 2.25rem 0 0.75rem;
+}
+
+p.lede {
+  color: var(--ink-soft);
+  font-size: 1.02rem;
+  max-width: 44rem;
+  margin: 0 0 1.75rem;
+}
+
+a { color: var(--leaf-deep); }
+
+code {
+  background: var(--lilac);
+  padding: 0.08em 0.38em;
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+
+/* ---- surfaces -------------------------------------------------------- */
 
 form, .card {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 1.25rem;
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
 }
 
-label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.3rem; }
+section { margin-bottom: 2.5rem; }
+
+/* ---- form ------------------------------------------------------------ */
+
+label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-bottom: 0.45rem;
+}
+
 input[type="text"], input[type="password"], input[type="file"] {
   width: 100%;
-  padding: 0.55rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: #fff;
+  padding: 0.7rem 0.85rem;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
   font: inherit;
-  margin-bottom: 1rem;
+  color: var(--ink);
+  margin-bottom: 1.25rem;
+}
+
+input:focus-visible {
+  outline: none;
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 4px var(--leaf-wash);
+}
+
+input[type="file"]::file-selector-button {
+  border: 0;
+  background: var(--lilac);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  padding: 0.4rem 0.8rem;
+  margin-right: 0.8rem;
+  border-radius: 7px;
+  cursor: pointer;
 }
 
 button {
   background: var(--leaf);
   color: #fff;
   border: 0;
-  border-radius: 7px;
-  padding: 0.6rem 1.1rem;
+  border-radius: 999px;
+  padding: 0.75rem 1.5rem;
   font: inherit;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease;
 }
-button:disabled { opacity: 0.55; cursor: progress; }
+button:hover:not(:disabled) { background: var(--leaf-deep); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: 0.5; cursor: progress; }
+
+/* ---- summary block --------------------------------------------------- */
 
 pre {
-  background: #0f1512;
-  color: #e6f0ea;
-  padding: 0.9rem 1rem;
-  border-radius: 8px;
+  background: var(--ink);
+  color: #f4f1fa;
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--radius);
   overflow-x: auto;
-  font-size: 0.85rem;
-  line-height: 1.5;
+  font-size: 0.88rem;
+  line-height: 1.7;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
-th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 600; }
+/* ---- tables ---------------------------------------------------------- */
 
-.errors { border-left: 3px solid var(--warn); padding-left: 0.9rem; }
-.errors li { margin-bottom: 0.35rem; }
-.tag {
+.scroll { overflow-x: auto; }
+
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 0.88rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+th, td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) { background: #fdfcfe; }
+
+th {
+  color: var(--ink-soft);
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--paper);
+}
+
+/* ---- pills ----------------------------------------------------------- */
+
+.tag, .pill {
   display: inline-block;
-  padding: 0.05rem 0.45rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 999px;
-  background: var(--leaf-soft);
-  color: var(--leaf);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
+
+.tag { background: var(--lilac); color: #5b3f8a; }
+
+.pill { background: var(--line); color: var(--ink-soft); }
+.pill.confirmed   { background: var(--leaf-wash);     color: var(--leaf-deep); }
+.pill.declined    { background: var(--berry-wash);    color: #b02457; }
+.pill.escalated   { background: var(--marigold-wash); color: #96640a; }
+.pill.no_response { background: var(--line);          color: var(--ink-soft); }
+.pill.working     { background: var(--sky-wash);      color: #1b6ca8; }
+
+/* ---- notices --------------------------------------------------------- */
+
+.notice {
+  border-radius: var(--radius);
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.notice.bad    { border-left: 5px solid var(--berry);    background: var(--berry-wash); }
+.notice.warn   { border-left: 5px solid var(--marigold); background: var(--marigold-wash); }
+.notice.good   { border-left: 5px solid var(--leaf);     background: var(--leaf-wash); }
+
+.notice ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+.notice li { margin-bottom: 0.4rem; }
+
+/* ---- small print ----------------------------------------------------- */
+
+.meta { color: var(--ink-soft); font-size: 0.85rem; }
