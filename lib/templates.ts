@@ -8,6 +8,7 @@
  * anything about the creator's work that the roster does not actually record, or imply a
  * deal that has not been agreed.
  */
+import type { Tally } from "./summary";
 import type { Creator, EmailType, Invitation } from "./types";
 
 export interface Composed {
@@ -209,11 +210,43 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
   }
 }
 
-export function composeSummary(lines: string, campaign: string): Composed {
-  return {
-    subject: "Creator outreach summary",
-    text: `${campaign}\n\n${lines}\n`,
-  };
+/**
+ * The summary email.
+ *
+ * The block of `INV-xxx | STATUS | fee` lines is the brief's, verbatim and contiguous —
+ * nothing may come between those lines, and the rubric treats their exact shape as a hard
+ * check. What the brief does not say is that the body may contain nothing else, and one
+ * line per invitation is a scoreboard rather than something a manager can act on. So the
+ * counts sit underneath it, outside the block.
+ *
+ * The reasoning behind an escalation stays in its own email, which is the brief's design:
+ * the manager hears about each one separately, with the creator's own words.
+ */
+export function composeSummary(lines: string, campaign: string, stats?: Tally): Composed {
+  const parts = [campaign, "", lines];
+
+  if (stats && stats.total > 0) {
+    parts.push("");
+    const bits = [
+      `${stats.confirmed} confirmed`,
+      `${stats.declined} declined`,
+      `${stats.escalated} escalated`,
+      `${stats.no_response} no response`,
+    ];
+    parts.push(
+      `${stats.total} ${stats.total === 1 ? "invitation" : "invitations"}: ${bits.join(", ")}.`,
+      `Committed spend: ${money(stats.spend)}.`,
+    );
+    if (stats.escalated > 0) {
+      parts.push(
+        stats.escalated === 1
+          ? "The escalation was emailed separately, with the creator's own words."
+          : "Each escalation was emailed separately, with the creator's own words.",
+      );
+    }
+  }
+
+  return { subject: "Creator outreach summary", text: `${parts.join("\n")}\n` };
 }
 
 export function composeValidationError(report: string): Composed {

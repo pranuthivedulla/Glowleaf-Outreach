@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allTerminal, buildSummary } from "../lib/summary.ts";
+import { allTerminal, buildSummary, isoDate, tally } from "../lib/summary.ts";
 import { compose, composeSummary, firstName, readableDate, threadSubject } from "../lib/templates.ts";
 import { parseAmount, parseLabelJson } from "../lib/label.ts";
 import { inviteIdFromSubject, verifySvix } from "../lib/webhook.ts";
@@ -231,4 +231,62 @@ test("the manager's mail keeps its own subjects, which the brief fixes", () => {
 test("the thread subject still starts with the invite id, whatever the campaign is called", () => {
   assert.equal(threadSubject("INV-042", "Retinol relaunch"), "[INV-042] Retinol relaunch with Glowleaf");
   assert.ok(threadSubject("INV-042", "x").startsWith("[INV-042]"));
+});
+
+/**
+ * The counts under the summary. The brief's block of lines must survive untouched; the
+ * context goes beneath it, because one line per invitation is a scoreboard and the manager
+ * has to act on it.
+ */
+test("the brief's lines stay verbatim and contiguous, with the counts below", () => {
+  const rows = [
+    { invite_id: "INV-001", state: st("CONFIRMED", 12000) },
+    { invite_id: "INV-002", state: st("CONFIRMED", 9000) },
+    { invite_id: "INV-003", state: st("DECLINED", null) },
+    { invite_id: "INV-004", state: st("ESCALATED", null) },
+    { invite_id: "INV-005", state: st("NO_RESPONSE", null) },
+  ];
+  const lines = buildSummary(rows);
+  const msg = composeSummary(lines, "Vitamin C serum launch", tally(rows));
+
+  // The block appears exactly once, intact, with nothing inserted between its lines.
+  assert.ok(msg.text.includes(lines), "the block is verbatim");
+  const body = msg.text.split("\n");
+  const first = body.indexOf("INV-001 | CONFIRMED | 12000");
+  assert.deepEqual(body.slice(first, first + 5), lines.split("\n"), "contiguous");
+
+  assert.match(msg.text, /5 invitations: 2 confirmed, 1 declined, 1 escalated, 1 no response\./);
+  assert.match(msg.text, /Committed spend: INR 21,000\./);
+  assert.match(msg.text, /The escalation was emailed separately/);
+});
+
+test("the counts add up to the invitations, and spend counts only agreed fees", () => {
+  const rows = [
+    { invite_id: "INV-001", state: st("CONFIRMED", 15000) },
+    { invite_id: "INV-002", state: st("DECLINED", null) },
+  ];
+  const t = tally(rows);
+  assert.equal(t.confirmed + t.declined + t.escalated + t.no_response, t.total);
+  assert.equal(t.spend, 15000, "a declined invitation contributes nothing");
+});
+
+test("a single-invitation run reads as one invitation, not 1 invitations", () => {
+  const rows = [{ invite_id: "INV-LIVE-2", state: st("ESCALATED", null) }];
+  const msg = composeSummary(buildSummary(rows), "Vitamin C serum launch", tally(rows));
+  assert.match(msg.text, /1 invitation: 0 confirmed, 0 declined, 1 escalated, 0 no response\./);
+  assert.match(msg.text, /Committed spend: INR 0\./);
+});
+
+test("with no stats the summary is exactly what it always was", () => {
+  const lines = buildSummary([{ invite_id: "INV-001", state: st("CONFIRMED", 12000) }]);
+  assert.equal(composeSummary(lines, "Campaign").text, "Campaign\n\nINV-001 | CONFIRMED | 12000\n");
+});
+
+test("a Postgres date reaches the template as an ISO date, not as 'Tue Dec 22'", () => {
+  // A live invitation went out reading "Live by: Tue Dec 22" because String(date) was
+  // sliced instead of formatted, and readableDate passed the unparseable result through.
+  assert.equal(isoDate(new Date("2026-12-22T00:00:00Z")), "2026-12-22");
+  assert.equal(readableDate(isoDate(new Date("2026-12-22T00:00:00Z"))), "22 December 2026");
+  assert.equal(isoDate("2026-12-22"), "2026-12-22", "a string that is already ISO is left alone");
+  assert.equal(isoDate(null), "");
 });

@@ -16,7 +16,7 @@ import { timers } from "./config";
 import { addressOf, inviteIdFromSubject } from "./webhook";
 import { stripQuoted } from "./replytext";
 import { lateReplies, simulationSchedule } from "./simulate";
-import { allTerminal, buildSummary } from "./summary";
+import { allTerminal, buildSummary, isoDate, tally } from "./summary";
 import { compose, composeSummary } from "./templates";
 import type { Creator, Invitation } from "./types";
 import type { SimulatedReply } from "./validate";
@@ -42,7 +42,7 @@ async function dispatch(
     creator_id: row.creator_id,
     campaign: row.campaign,
     deliverables: row.deliverables,
-    post_deadline: String(row.post_deadline).slice(0, 10),
+    post_deadline: isoDate(row.post_deadline),
     manager_email: row.manager_email,
   };
 
@@ -383,7 +383,7 @@ export async function maybeSendSummary(runId: string): Promise<string | null> {
   const manager = rows[0]?.manager_email;
   if (!manager) return null; // validation guarantees one; without it there is nobody to tell
 
-  const msg = composeSummary(text, campaign);
+  const msg = composeSummary(text, campaign, tally(asRows));
   const res = await send({ invite_id: runId, type: "summary", to: manager, subject: msg.subject, text: msg.text });
 
   const delivered = res.sent || (!res.sent && res.reason === "already_sent");

@@ -79,7 +79,18 @@ Three things the system must never do, each enforced in code rather than in a pr
    INV-004 | ESCALATED | -
    ```
 
-   The same text comes back in the upload response body and on `/summary`.
+   The block of lines is the brief's, verbatim and contiguous. Underneath it, outside the
+   block, come the counts and the committed spend — one line per invitation is a scoreboard,
+   and the manager has to act on it:
+
+   ```
+   5 invitations: 2 confirmed, 1 declined, 1 escalated, 1 no response.
+   Committed spend: INR 25,000.
+   The escalation was emailed separately, with the creator's own words.
+   ```
+
+   The same lines come back in the upload response body and on `/summary`. The reasoning
+   behind an escalation stays in its own email, which is the brief's design.
 
 ## Driving it without email
 
@@ -148,7 +159,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 110 checks, no network, no keys needed
+npm test                 # 115 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -474,7 +485,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 110 checks with no network and no keys: the fee and status engine against
+`npm test` runs 115 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
