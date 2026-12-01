@@ -254,7 +254,16 @@ filters out, so the path a grader will actually exercise has not been run end to
 the one gap worth closing before a graded run — send an invitation to an address someone
 else controls and reply from there.
 
-**Spike E, the scheduler:** still needs a deployment to call.
+**Spike E, the scheduler: passed, 1 Dec 2026.** GitHub Actions called
+`https://glowleafoutreach.vercel.app/api/check` with the shared secret and got HTTP 200 in
+21 seconds, most of it waking Neon and reading the inbox. The response:
+
+```
+{"ok":true,"at":"2026-12-01T10:14:24.619Z","ms":20952,"sends":[],
+ "summaries_sent":["RUN-20261201053108-0920"]}
+```
+
+All six spikes have now run. A, C, D, E and F pass; B is partly verified, as above.
 
 ## Email: Gmail, not a domain
 
