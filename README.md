@@ -143,7 +143,7 @@ npm install
 cp .env.example .env     # then fill it in
 npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xlsx and the broken files
 npm run db:init          # creates the tables in Neon
-npm test                 # 60 checks, no network, no keys needed
+npm test                 # 63 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -155,7 +155,7 @@ npm run dev              # http://localhost:3000
 | `RESEND_WEBHOOK_SECRET` | Svix signing secret for the inbound webhook (`whsec_…`) |
 | `RESEND_FROM` | Sender address. While this is a `resend.dev` address, every message is redirected to `MANAGER_TEST_EMAIL`, because Resend's test sender only delivers to the account owner |
 | `MANAGER_TEST_EMAIL` | The owner's address: test destination and validation-error recipient |
-| `GEMINI_API_KEY` | Gemini key (`GEMINI_MODEL` optionally overrides the model) |
+| `GEMINI_API_KEY` | Gemini key. The default model is `gemini-3.8-flash`; `gemini-2.5-flash` is closed to new keys and returns a 404 telling you so. Override with `GEMINI_MODEL` |
 | `DATABASE_URL` | Neon Postgres connection string |
 | `CHECK_ENDPOINT_SECRET` | Shared secret for `/api/check` |
 | `ADMIN_PASSCODE` | Required for upload. With none set, upload is refused outright |
@@ -201,6 +201,23 @@ prints what to do.
 5. Neon's free tier sleeps when idle. `/api/check` and `/api/upload` warm it first, but run
    one tick before any demo.
 
+## Spike results
+
+**Spike C, Gemini labelling: passed, 1 Dec 2026**, after two fixes it surfaced.
+
+- The default model had to move to `gemini-3.8-flash`. A new API key gets a 404 on
+  `gemini-2.5-flash` saying it is closed to new users.
+- "Yes! Count me in at 12000, send the brief" came back as `ASK_AMOUNT 12000`, not `YES`.
+  The labeller is never told what fee was offered, so it cannot tell acceptance from
+  negotiation. Code now compares the amount with the fee on the table and confirms when
+  they match, instead of proposing back the number the creator just accepted.
+- "ok" came back as `YES`, which would have created a deal out of a bare acknowledgement.
+  The prompt now sends a lone "ok", "sure", "haan" or "theek hai" to `UNCLEAR`, and says
+  that when it is between `YES` and `UNCLEAR` it should choose `UNCLEAR`: a wrong yes
+  creates a contract, a wrong unclear asks one polite question.
+
+Spikes A, B, D, E are still blocked on Resend and Neon accounts. F passes locally.
+
 ## Known gaps, stated rather than hidden
 
 - **Production ownership is unassigned.** This was built for a course. If it breaks in
@@ -220,7 +237,7 @@ prints what to do.
 
 ## Tests
 
-`npm test` runs 60 checks with no network and no keys: the fee and status engine against
+`npm test` runs 63 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

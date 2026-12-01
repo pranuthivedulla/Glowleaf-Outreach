@@ -58,10 +58,18 @@ const SAMPLES = [
 async function spikeC() {
   need("GEMINI_API_KEY");
   const { labelReply } = await import("../lib/label.ts");
+  let failures = 0;
   for (const s of SAMPLES) {
     const out = await labelReply(s);
-    console.log(`${out.label.padEnd(11)} ${out.amount ?? "-"}  <- ${s.slice(0, 60)}`);
+    console.log(`${out.label.padEnd(11)} ${String(out.amount ?? "-").padEnd(7)} <- ${s.slice(0, 60)}`);
+    // A label the model could not produce is a different thing from an unclear reply, and
+    // the reason matters when a spike fails: print it rather than leaving five UNCLEARs.
+    if (out.fallback) {
+      failures++;
+      console.log(`            FAILED: ${(out.raw ?? "").slice(0, 300)}`);
+    }
   }
+  console.log(failures === 0 ? "PASS: every reply was labelled" : `FAIL: ${failures} of ${SAMPLES.length} could not be labelled`);
 }
 
 async function spikeD() {

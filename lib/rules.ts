@@ -108,6 +108,21 @@ export function applyReply(
         return applyReply(state, creator, "UNCLEAR", null);
       }
 
+      if (next.fee_offered !== null && amount === next.fee_offered) {
+        /*
+         * They named the fee that is already on the table. "Yes! Count me in at 12000" is
+         * an acceptance, not a negotiation, and the labeller cannot tell the difference
+         * because it is never told what was offered — so the comparison happens here.
+         *
+         * Without this, the system answers an acceptance with a proposal of the same
+         * number, and a creator who does not bother replying twice ends up NO_RESPONSE
+         * on a deal they had already agreed to.
+         */
+        next.fee_agreed = guardFee(amount, creator);
+        next.status = "CONFIRMED";
+        return { state: next, send: ["confirm"], quoted_fee: next.fee_agreed, reason: `accepted the fee on the table, ${amount}` };
+      }
+
       if (amount <= creator.max_fee) {
         // D2: propose that specific fee; CONFIRMED only after their yes.
         next.fee_offered = guardFee(amount, creator);

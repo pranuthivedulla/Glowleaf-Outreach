@@ -47,6 +47,33 @@ test("C3: an ask at or below max is proposed, and confirms only after the creato
   assert.equal(yes.state.fee_agreed, 14000);
 });
 
+/**
+ * Live spike C showed the labeller returning ASK_AMOUNT 12000 for "Yes! Count me in at
+ * 12000, send the brief." It is not told what was offered, so it cannot tell acceptance
+ * from negotiation. Code can, and does.
+ */
+test("naming the fee already on the table is acceptance, not a negotiation", () => {
+  const o = applyReply(invited(), creator, "ASK_AMOUNT", 12000);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 12000);
+  assert.deepEqual(o.send, ["confirm"], "not a proposal of the number they just accepted");
+});
+
+test("accepting our counter by repeating the max confirms at the max", () => {
+  const countered = applyReply(invited(), creator, "ASK_AMOUNT", 25000).state;
+  const o = applyReply(countered, creator, "ASK_AMOUNT", 15000);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 15000);
+  assert.ok(o.state.fee_agreed! <= creator.max_fee, "K1");
+});
+
+test("accepting a proposal by repeating it confirms at that fee, not the max", () => {
+  const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 13000).state;
+  const o = applyReply(proposed, creator, "ASK_AMOUNT", 13000);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 13000);
+});
+
 test("C3b: an ask exactly at the max is proposed, not countered", () => {
   const o = applyReply(invited(), creator, "ASK_AMOUNT", 15000);
   assert.equal(o.state.fee_offered, 15000);

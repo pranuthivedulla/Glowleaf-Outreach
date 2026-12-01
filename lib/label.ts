@@ -7,7 +7,9 @@
  */
 import { LABELS, type Label } from "./types";
 
-const MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+// gemini-2.5-flash is closed to new API keys as of late 2026: a fresh key gets a 404 telling
+// it to use 3.8. Overridable with GEMINI_MODEL.
+const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
 const URL = (m: string) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 
 export interface LabelResult {
@@ -21,15 +23,26 @@ export interface LabelResult {
 export const PROMPT = `You read replies from Indian micro-creators to a skincare brand's collaboration invitation.
 Replies may be in English, Hindi, Hinglish or a mixture. Label the reply. Do nothing else.
 
+The creator has been sent an offer with a specific fee in it. You are labelling their answer
+to that offer. You are not told what the fee was, and you must not try to work it out.
+
 Labels, choose exactly one:
-- YES: accepts the collaboration at the fee on the table, with no new condition.
+- YES: clearly accepts, in words that refer to the collaboration — "yes, send the brief",
+  "count me in", "haan kar lenge". If they accept and repeat a number, still use ASK_AMOUNT
+  and give the number; code compares it with what was offered.
 - NO: declines, not interested, cannot do it.
-- ASK_AMOUNT: wants a different fee, or any fee, and names or implies a number.
+- ASK_AMOUNT: names or implies a fee, whether they are asking for more, agreeing at a number,
+  or restating one. Give the number.
 - RIGHTS: asks for exclusivity, category exclusivity, usage or reuse of their content in paid ads,
   whitelisting, or any right beyond the post itself. Use this even if they also name a number.
 - OPT_OUT: asks not to be contacted or emailed again, or to be removed from the list.
 - UNCLEAR: anything else, including an empty reply, an out-of-office, a question you cannot answer,
   or a reply you cannot confidently place in the labels above.
+  A bare acknowledgement on its own is UNCLEAR, not YES: "ok", "okay", "sure", "hmm", "theek hai",
+  "haan" with nothing else, "noted", "got it", a single emoji. These are not an agreement to a
+  deal. Only use YES when the reply says, in substance, that they will do the collaboration.
+  When you are between YES and UNCLEAR, choose UNCLEAR: a wrong YES creates a contract the brand
+  has to honour, while a wrong UNCLEAR only asks them one polite question.
 
 amount: if the reply names a fee they want, give it as a plain integer in rupees
 (so "15k" is 15000, "Rs. 12,000" is 12000, "1.2 lakh" is 120000). Otherwise null.
