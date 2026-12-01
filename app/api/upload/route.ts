@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { timers, timersAreCustom } from "@/lib/config";
 import { existingInvites, initSchema, warm } from "@/lib/db";
 import { composeValidationError } from "@/lib/templates";
 import { send } from "@/lib/email";
@@ -112,6 +113,10 @@ export async function POST(req: NextRequest) {
     campaign,
     invitations: result.invitations.length,
     creators: result.creators.length,
+    // Reported rather than assumed: the page used to state 60 and 120 as fixed text, so a
+    // deployment running shortened windows said one thing and did another.
+    timers: timers(),
+    timers_are_custom: timersAreCustom(),
     sends,
     summary: summary.text, // D6: the summary shape, in the response body
     summary_complete: summary.complete,

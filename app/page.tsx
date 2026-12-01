@@ -20,6 +20,8 @@ interface UploadResponse {
   sends?: SendLog[];
   summary?: string;
   summary_complete?: boolean;
+  timers?: { reminderAfterMinutes: number; noResponseAfterMinutes: number };
+  timers_are_custom?: boolean;
   simulated?: boolean;
   simulation_note?: string;
   timeline?: { at_minutes: number; invite_id: string; reply: string; outcome: string }[];
@@ -93,10 +95,19 @@ export default function Home() {
               {res.campaign} <span className="tag">{res.run_id}</span>
             </h2>
             <p className="meta">
-              {res.invitations} invitations to {res.creators} creators on file. One reminder at 60
-              minutes; anything unanswered at two hours is closed as NO_RESPONSE. The summary is
-              emailed once every invitation is settled.
+              {res.invitations} invitations to {res.creators} creators on file. One reminder at{" "}
+              {res.timers?.reminderAfterMinutes ?? 60} minutes; anything unanswered at{" "}
+              {res.timers?.noResponseAfterMinutes ?? 120} minutes is closed as NO_RESPONSE. The
+              summary is emailed once every invitation is settled.
             </p>
+
+            {res.timers_are_custom && (
+              <div className="notice warn">
+                <strong>Shortened windows.</strong> This deployment is not running the brief&rsquo;s 60
+                and 120 minutes. Remove <code>REMINDER_MINUTES</code> and{" "}
+                <code>NO_RESPONSE_MINUTES</code> to restore them.
+              </div>
+            )}
 
             {res.simulated && (
               <div className="notice warn">
