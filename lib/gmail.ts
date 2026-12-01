@@ -11,10 +11,10 @@
  *
  * No SDK: three REST calls and a token refresh, all through fetch.
  *
- * The one operational trap: an OAuth app left in "Testing" publishing status issues refresh
- * tokens that expire after seven days, and Gmail's scopes are restricted, so going to
- * production means Google's verification review. Re-authorise within a week of any run that
- * matters. `npm run gmail-auth` takes about thirty seconds.
+ * Token lifetime depends on the OAuth app's Audience. Internal, inside a Workspace org:
+ * no timed expiry, and no verification review despite Gmail's restricted scopes. External
+ * and left in Testing: the refresh token dies after seven days. A Google password change
+ * revokes either, and `npm run gmail-auth` issues a new one in about thirty seconds.
  */
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -53,7 +53,7 @@ export async function accessToken(): Promise<string> {
   const body = (await res.json()) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
   if (!res.ok || !body.access_token) {
     const hint = body.error === "invalid_grant"
-      ? " The refresh token has expired or been revoked. An app in Testing status issues tokens that last seven days. Run: npm run gmail-auth"
+      ? " The refresh token has expired or been revoked - a password change does that, as does seven days on an External app in Testing status. Run: npm run gmail-auth"
       : "";
     throw new GmailError(`Token refresh failed: ${body.error ?? res.status} ${body.error_description ?? ""}.${hint}`);
   }

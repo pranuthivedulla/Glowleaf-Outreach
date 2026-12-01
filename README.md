@@ -263,8 +263,9 @@ does not know that email exists.
 In the Google Cloud console:
 
 1. Create a project and enable the Gmail API.
-2. OAuth consent screen: External, publishing status **Testing**, and add your own Gmail
-   address as a test user.
+2. **Audience: Internal**, if the account belongs to a Google Workspace org — no
+   verification review and no timed token expiry. If Internal is not offered, use External
+   with publishing status Testing and add your own address as a test user.
 3. Credentials: an OAuth client ID of type **Web application**, with
    `http://127.0.0.1:5173/callback` as an authorised redirect URI.
 4. Put the client ID and secret in `.env`.
@@ -279,12 +280,15 @@ It opens the consent screen, catches the redirect, writes `GMAIL_REFRESH_TOKEN` 
 and prints which mailbox you just authorised. Google will warn that the app is unverified —
 that is what a Testing-status app looks like; choose Advanced and continue.
 
-**The seven-day trap.** A Testing-status app issues refresh tokens that expire after seven
-days, and there is no way to extend that. Going to production would stop it, but Gmail's
-scopes are restricted, which means Google's verification review. So: run `npm run gmail-auth`
-again within a week of any run that matters. If a token has died, every send fails with
-`invalid_grant`, and the error says so in those words. Changing your Google password also
-invalidates it.
+**Token lifetime depends on that Audience choice.** An Internal app issues a refresh token
+with no timed expiry. An External app left in Testing issues one that dies after seven days,
+with no way to extend it — going to production would stop that, but Gmail's scopes are
+restricted, which means Google's verification review. Either way, changing your Google
+password revokes the token. When one has died every send fails with `invalid_grant`, and
+the error says so in those words; `npm run gmail-auth` issues a new one.
+
+This build is set up Internal, inside `pg27.mesaschool.co`, so the seven-day clock does not
+apply to it.
 
 ### Reading replies
 

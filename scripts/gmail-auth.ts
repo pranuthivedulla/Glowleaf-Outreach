@@ -9,14 +9,16 @@
  *
  * Before running it, in the Google Cloud console:
  *   1. Create a project and enable the Gmail API.
- *   2. OAuth consent screen: External, publishing status Testing, add your own Gmail as a
- *      test user.
+ *   2. Audience: Internal if the account is in a Workspace org - no verification, no timed
+ *      token expiry. Otherwise External with publishing status Testing, and add yourself as
+ *      a test user.
  *   3. Credentials: create an OAuth client ID of type "Web application", with
  *      http://127.0.0.1:5173/callback as an authorised redirect URI.
  *   4. Put the client ID and secret in .env as GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
  *
- * A Testing-status app issues refresh tokens that expire after seven days. Run this again
- * within a week of anything that matters.
+ * Token lifetime depends on the Audience setting. An Internal app, inside a Workspace org,
+ * issues a refresh token with no timed expiry. An External app left in Testing issues one
+ * that dies after seven days. A Google password change revokes either.
  */
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -51,10 +53,17 @@ function writeEnv(key: string, value: string) {
 }
 
 function openBrowser(url: string) {
-  const cmd = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  // Not `cmd /c start`: cmd treats & as a command separator, so an OAuth URL arrives at the
+  // browser truncated at the first parameter and Google answers "Required parameter is
+  // missing: response_type". PowerShell takes the whole thing as one quoted argument.
+  const [cmd, args] =
+    process.platform === "win32"
+      ? ["powershell", ["-NoProfile", "-Command", `Start-Process '${url.replace(/'/g, "''")}'`]]
+      : process.platform === "darwin"
+        ? ["open", [url]]
+        : ["xdg-open", [url]];
   try {
-    spawn(cmd, args, { detached: true, stdio: "ignore" }).unref();
+    spawn(cmd as string, args as string[], { detached: true, stdio: "ignore" }).unref();
   } catch {
     // The URL is printed either way.
   }
@@ -138,7 +147,13 @@ async function main() {
   const profile = (await who.json()) as { emailAddress?: string };
 
   console.log(`\nSaved GMAIL_REFRESH_TOKEN to .env. Authorised as: ${profile.emailAddress ?? "unknown"}`);
-  console.log("This token expires in 7 days while the app is in Testing status. Run this again before any run that matters.");
+  console.log(
+    [
+      "Token lifetime: an Internal app (Workspace org) issues one with no timed expiry.",
+      "An External app left in Testing issues one that dies after 7 days - re-run this if so.",
+      "Either way, a Google password change revokes it.",
+    ].join("\n"),
+  );
   if (profile.emailAddress) {
     console.log(`\nSet MANAGER_TEST_EMAIL=${profile.emailAddress} if it is not already.`);
   }
