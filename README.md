@@ -159,7 +159,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 120 checks, no network, no keys needed
+npm test                 # 130 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -446,6 +446,28 @@ Every email takes `campaign`, `deliverables`, `post_deadline` and the fee from t
 Dates are rendered as "22 December 2026", not as the sheet's `2026-12-22`, and the greeting
 uses the first name only.
 
+## The emails are multipart
+
+Every message carries both halves: `text/plain` and a styled `text/html`, as
+multipart/alternative with the text part first — a client renders the last part it
+understands, so that order is the format, not a preference. HTML-only mail is a spam
+signal, and the plain half is what survives a client that strips markup.
+
+**The HTML is derived from the plain text, never written separately.** Two hand-maintained
+copies of a message that quotes a fee is how 14,000 becomes 15,000 in one of them. The
+renderer reads the text's own shape: blank lines become paragraphs, a run of `Label: value`
+lines becomes the facts panel, the summary's `INV-xxx | STATUS | fee` block stays monospaced,
+and the `---` fence around a creator's words becomes a quote. A test asserts every number in
+the text appears in the HTML, and that a creator's reply cannot inject markup into the
+manager's inbox.
+
+Written for mail clients rather than browsers: tables not flexbox, inline styles only, no
+stylesheet and no web font. One trap worth recording — a font stack containing
+`"Segoe UI"` in double quotes, injected into `style="..."`, closes the attribute early and
+silently discards every declaration after it. The first draft rendered as serif with no
+colour for exactly that reason. There is now a test that no style attribute contains a
+double quote.
+
 ## Rubric coverage
 
 Against `glowleaf-rubric.md`, as of 1 Dec 2026. "Unit" is `npm test`, no network. "Live" is
@@ -490,7 +512,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 120 checks with no network and no keys: the fee and status engine against
+`npm test` runs 130 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

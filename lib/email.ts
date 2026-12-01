@@ -13,6 +13,7 @@
  * this, because it can send to anyone.
  */
 import { sql } from "./db";
+import { htmlFromText } from "./emailhtml";
 import { sendMail } from "./gmail";
 import type { EmailType } from "./types";
 
@@ -91,6 +92,9 @@ export async function send(req: SendRequest): Promise<SendResult> {
         text,
         replyTo: process.env.RESEND_REPLY_TO?.trim() || undefined,
         inReplyTo: req.in_reply_to,
+        // Built from the text that is going out in the same message, so the two halves
+        // cannot disagree about a fee.
+        html: htmlFromText(text),
       });
       await sql()`
         UPDATE emails_sent SET provider_id = ${sent.id}, sent_at = now()

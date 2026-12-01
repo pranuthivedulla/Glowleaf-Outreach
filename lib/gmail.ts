@@ -98,6 +98,8 @@ export interface Rfc822 {
   replyTo?: string;
   /** The creator's Message-ID, when this message answers one. Threads the conversation. */
   inReplyTo?: string;
+  /** The styled half. Sent alongside the text as multipart/alternative, never instead of it. */
+  html?: string;
 }
 
 export function buildMessage(m: Rfc822): string {
@@ -113,11 +115,47 @@ export function buildMessage(m: Rfc822): string {
     parent ? `References: ${parent}` : null,
     `Subject: ${encodeHeader(m.subject)}`,
     "MIME-Version: 1.0",
+  ].filter(Boolean) as string[];
+
+  const textPart = Buffer.from(m.text, "utf8").toString("base64");
+
+  if (!m.html) {
+    return [
+      ...headers,
+      'Content-Type: text/plain; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      textPart,
+    ].join("\r\n");
+  }
+
+  /*
+   * multipart/alternative, text part first.
+   *
+   * The order is part of the format rather than a preference: a client renders the LAST
+   * part it understands, so text must precede html or everyone reads the plain version.
+   * Both parts always go out — HTML-only mail reads as spam, and the plain half is what
+   * survives a client that strips markup.
+   */
+  const boundary = `glowleaf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+  return [
+    ...headers,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
-  ].filter(Boolean);
-
-  return `${headers.join("\r\n")}\r\n\r\n${Buffer.from(m.text, "utf8").toString("base64")}`;
+    "",
+    textPart,
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from(m.html, "utf8").toString("base64"),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
 }
 
 export async function sendMail(m: Rfc822): Promise<{ id: string; threadId: string }> {
