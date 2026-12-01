@@ -1,6 +1,12 @@
 /**
  * Every email the system can send. Subjects always start with [INV-xxx]; escalations
  * use ESCALATION [INV-xxx]; the summary subject is exactly "Creator outreach summary".
+ *
+ * These are cold emails to busy people, so they are short, they say what is wanted and what
+ * it pays in the first screen, and they ask for one decision. Three things they must never
+ * do: quote a fee above the creator's approved maximum (the caller guards that), claim
+ * anything about the creator's work that the roster does not actually record, or imply a
+ * deal that has not been agreed.
  */
 import type { Creator, EmailType, Invitation } from "./types";
 
@@ -11,6 +17,31 @@ export interface Composed {
 
 export function money(n: number): string {
   return `INR ${n.toLocaleString("en-IN")}`;
+}
+
+/** "Ananya Rao" -> "Ananya". A surname in the greeting reads like a mail merge. */
+export function firstName(full: string): string {
+  const first = (full ?? "").trim().split(/\s+/)[0] ?? "";
+  return first || "there";
+}
+
+/** "2026-12-22" -> "22 December 2026". The sheet holds a machine date; nobody reads one. */
+export function readableDate(iso: string): string {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * The creator's niche, when the roster gives one.
+ *
+ * Only ever used to say which group we approached — never to claim we have seen their work.
+ * The sheet records a category, not a compliment, and "we loved your last reel" from a
+ * system that has never watched one is a fabrication (rule 6).
+ */
+function nicheLine(niche: string): string {
+  const n = (niche ?? "").trim().toLowerCase();
+  return n ? ` We are putting together a small group of ${n} creators for it.` : "";
 }
 
 export function subjectFor(type: EmailType, inviteId: string): string {
@@ -29,29 +60,37 @@ interface Ctx {
 export function compose(type: EmailType, ctx: Ctx): Composed {
   const { invitation: inv, creator, fee } = ctx;
   const id = inv.invite_id;
+  const name = firstName(creator.name);
+  const by = readableDate(inv.post_deadline);
   const sign = "\n\nThanks,\nGlowleaf creator partnerships";
 
   switch (type) {
     case "invite":
       return {
-        subject: `[${id}] Collaboration on ${inv.campaign}`,
+        subject: `[${id}] ${inv.campaign} with Glowleaf`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `We would love to work with you on ${inv.campaign}.\n\n` +
-          `Deliverables: ${inv.deliverables}\n` +
-          `Posting deadline: ${inv.post_deadline}\n` +
+          `Hi ${name},\n\n` +
+          `We are Glowleaf, a skincare brand out of Mumbai, and we would like to work with you on ` +
+          `${inv.campaign}.${nicheLine(creator.niche)}\n\n` +
+          `What we are asking for: ${inv.deliverables}\n` +
+          `Live by: ${by}\n` +
           `Fee: ${money(fee ?? creator.standard_fee)}\n\n` +
-          `If that works, reply yes and we will send the brief. If you have a different fee in mind, tell us the number.` +
+          `Reply yes and we will send the product and the brief. If that fee does not work for you, ` +
+          `reply with the number that does and we will see what we can do.\n\n` +
+          `We are closing this campaign off today, so even a quick no helps us plan. If you would ` +
+          `rather we did not email you again, say so and we will not.` +
           sign,
       };
 
     case "reminder":
       return {
-        subject: `[${id}] Following up on ${inv.campaign}`,
+        subject: `[${id}] Still hoping to hear from you about ${inv.campaign}`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `Just following up on the ${inv.campaign} collaboration at ${money(fee ?? creator.standard_fee)}.\n` +
-          `A yes or no either way is genuinely useful.` +
+          `Hi ${name},\n\n` +
+          `Following up on ${inv.campaign} at ${money(fee ?? creator.standard_fee)} — ` +
+          `${inv.deliverables}, live by ${by}.\n\n` +
+          `We are closing the list today, so a no is as useful to us as a yes. This is the last ` +
+          `email we will send unless you reply.` +
           sign,
       };
 
@@ -59,30 +98,32 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
       return {
         subject: `[${id}] ${money(fee!)} for ${inv.campaign}`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `We can do ${money(fee!)} for ${inv.deliverables} on ${inv.campaign}, posting by ${inv.post_deadline}.\n\n` +
-          `Reply yes to confirm at ${money(fee!)} and we will lock it in.` +
+          `Hi ${name},\n\n` +
+          `${money(fee!)} works for us: ${inv.deliverables} on ${inv.campaign}, live by ${by}.\n\n` +
+          `Reply yes to confirm at ${money(fee!)} and we will send the product and the brief.` +
           sign,
       };
 
     case "counter":
       return {
-        subject: `[${id}] ${money(fee!)} is where we can land`,
+        subject: `[${id}] ${money(fee!)} is as far as we can go`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `Thank you for coming back to us. ${money(fee!)} is the most we have approved for this collaboration, ` +
-          `and we would be glad to work with you at that fee.\n\n` +
+          `Hi ${name},\n\n` +
+          `Thank you for being straight with us about your rate. ${money(fee!)} is the most we have ` +
+          `approved for this campaign and we cannot go past it — but we would be glad to work with ` +
+          `you at that fee: ${inv.deliverables}, live by ${by}.\n\n` +
           `Reply yes to confirm at ${money(fee!)}.` +
           sign,
       };
 
     case "clarify":
       return {
-        subject: `[${id}] Quick clarification on ${inv.campaign}`,
+        subject: `[${id}] One quick thing on ${inv.campaign}`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `Sorry, we were not sure how to read your reply. Could you tell us plainly whether you would like to ` +
-          `take part in ${inv.campaign}, and at what fee?` +
+          `Hi ${name},\n\n` +
+          `Sorry — we did not want to guess at your reply. Two things would settle it: are you in ` +
+          `for ${inv.campaign}, and at what fee?\n\n` +
+          `For reference, that is ${inv.deliverables}, live by ${by}.` +
           sign,
       };
 
@@ -90,9 +131,10 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
       return {
         subject: `[${id}] We cannot match that fee`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `Thank you for being straight with us about your rate. It is above what we have approved for this ` +
-          `campaign, so we will leave it there this time. We would like to come back to you on a future one.` +
+          `Hi ${name},\n\n` +
+          `That is a fair rate and we understand it, but it is above what we have approved for this ` +
+          `campaign, so we will leave it there rather than take up more of your day.\n\n` +
+          `We would genuinely like to come back to you on the next one.` +
           sign,
       };
 
@@ -100,9 +142,11 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
       return {
         subject: `[${id}] Confirmed at ${money(fee!)}`,
         text:
-          `Hi ${creator.name},\n\n` +
-          `Confirmed: ${money(fee!)} for ${inv.deliverables} on ${inv.campaign}, posting by ${inv.post_deadline}.\n\n` +
-          `We will send the product and the brief next.` +
+          `Hi ${name},\n\n` +
+          `Confirmed at ${money(fee!)}.\n\n` +
+          `What we agreed: ${inv.deliverables} for ${inv.campaign}, live by ${by}.\n\n` +
+          `The product and the brief are on their way, and someone from the team will be in touch ` +
+          `about shipping and payment.` +
           sign,
       };
 
@@ -111,10 +155,11 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
         subject: `ESCALATION [${id}]`,
         text:
           `${creator.name} (${creator.creator_id}) has asked for something the brief does not cover ` +
-          `on ${inv.campaign}. The system has neither agreed nor refused.\n\n` +
+          `on ${inv.campaign}. The system has neither agreed nor refused, and will send them nothing ` +
+          `further until you decide.\n\n` +
           `In their words:\n---\n${(ctx.replyText ?? "").trim()}\n---\n\n` +
-          `Invitation: ${id}\nDeliverables: ${inv.deliverables}\nStandard fee: ${money(creator.standard_fee)}\n` +
-          `Approved max: ${money(creator.max_fee)}\n\n` +
+          `Invitation: ${id}\nDeliverables: ${inv.deliverables}\nLive by: ${by}\n` +
+          `Standard fee: ${money(creator.standard_fee)}\nApproved max: ${money(creator.max_fee)}\n\n` +
           `Reply to ${creator.email} directly to decide this one.`,
       };
 
@@ -126,8 +171,8 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `could not read the reply. Nothing has been agreed, refused or offered beyond the fee ` +
           `already on the table, and no fee has been guessed at.\n\n` +
           `In their words:\n---\n${(ctx.replyText ?? "").trim()}\n---\n\n` +
-          `Invitation: ${id}\nDeliverables: ${inv.deliverables}\nStandard fee: ${money(creator.standard_fee)}\n` +
-          `Approved max: ${money(creator.max_fee)}\n\n` +
+          `Invitation: ${id}\nDeliverables: ${inv.deliverables}\nLive by: ${by}\n` +
+          `Standard fee: ${money(creator.standard_fee)}\nApproved max: ${money(creator.max_fee)}\n\n` +
           `Reply to ${creator.email} directly to take this one on.`,
       };
 

@@ -145,7 +145,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 88 checks, no network, no keys needed
+npm test                 # 95 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -362,6 +362,30 @@ they have exactly one open invitation.
   sheet and the JSON route both close it in practice, but which of them the course's grader
   can actually use is unconfirmed.
 
+## The emails
+
+Nine templates, in `lib/templates.ts`. They are cold emails to busy people, so each one asks
+for a single decision and puts the ask, the deadline and the fee in the first screen.
+
+Three rules hold across all of them:
+
+- **No fee above the creator's approved maximum**, ever. The caller guards it; the template
+  only prints what it is handed.
+- **Nothing is claimed about the creator's work.** The roster records a niche, which is a
+  category, not a compliment. "We loved your last reel" from a system that has never seen
+  one is a fabrication, so the niche is only used to say which group was approached.
+- **No deal is implied before it exists.** A proposal and a counter both ask for a yes; only
+  the confirmation states a fee as agreed.
+
+The invitation says the campaign closes today, because it does — the cutoff is two hours
+from the upload, and a creator who replies tomorrow would otherwise find a deal that had
+quietly expired. It also tells them they can ask not to be emailed again, which is the only
+way a creator learns that the opt-out the system honours exists.
+
+Every email takes `campaign`, `deliverables`, `post_deadline` and the fee from the roster.
+Dates are rendered as "22 December 2026", not as the sheet's `2026-12-22`, and the greeting
+uses the first name only.
+
 ## Rubric coverage
 
 Against `glowleaf-rubric.md`, as of 1 Dec 2026. "Unit" is `npm test`, no network. "Live" is
@@ -406,7 +430,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 88 checks with no network and no keys: the fee and status engine against
+`npm test` runs 95 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

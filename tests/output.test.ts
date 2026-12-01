@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { allTerminal, buildSummary } from "../lib/summary.ts";
-import { compose, composeSummary } from "../lib/templates.ts";
+import { compose, composeSummary, firstName, readableDate } from "../lib/templates.ts";
 import { parseAmount, parseLabelJson } from "../lib/label.ts";
 import { inviteIdFromSubject, verifySvix } from "../lib/webhook.ts";
 import type { Creator, Invitation, InviteState } from "../lib/types.ts";
@@ -133,4 +133,56 @@ test("a correctly signed webhook passes", async () => {
     .update(`msg_1.${ts}.${body}`)
     .digest("base64");
   assert.equal(verifySvix(secret, { id: "msg_1", timestamp: ts, signature: `v1,${sig}` }, body).ok, true);
+});
+
+/**
+ * The outreach bodies. These are judged by hand for tone, but a few properties are not
+ * matters of taste: the greeting, the date, and never claiming something the roster does
+ * not record.
+ */
+test("the greeting uses a first name, and copes with odd ones", () => {
+  assert.equal(firstName("Ananya Rao"), "Ananya");
+  assert.equal(firstName("  Kabir   Shetty "), "Kabir");
+  assert.equal(firstName("Rhea"), "Rhea");
+  assert.equal(firstName(""), "there", "a blank name must not produce 'Hi ,'");
+});
+
+test("dates are written for people, not parsers", () => {
+  assert.equal(readableDate("2026-12-22"), "22 December 2026");
+  assert.equal(readableDate("not a date"), "not a date", "an unparseable value is shown as-is, not as Invalid Date");
+});
+
+test("the invitation says what is wanted, when, and what it pays", () => {
+  const msg = compose("invite", { invitation, creator, fee: 12000 });
+  assert.ok(msg.text.includes("1 reel, 2 stories"));
+  assert.ok(msg.text.includes("20 December 2026"), msg.text);
+  assert.ok(msg.text.includes("INR 12,000"));
+  assert.ok(msg.text.includes("Hi Ananya,"));
+  assert.ok(!msg.text.includes("Ananya Rao"), "no surname in the greeting");
+});
+
+test("the invitation tells the creator the campaign closes today, because it does", () => {
+  const msg = compose("invite", { invitation, creator, fee: 12000 });
+  assert.match(msg.text, /closing this campaign off today/);
+});
+
+test("the invitation tells them they can opt out", () => {
+  assert.match(compose("invite", { invitation, creator, fee: 12000 }).text, /not email you again/);
+});
+
+test("the niche is used to say who we approached, never to praise work we have not seen", () => {
+  const withNiche = compose("invite", { invitation, creator, fee: 12000 });
+  assert.ok(withNiche.text.includes("small group of skincare creators"));
+  assert.ok(!/your (last|recent|latest)\b/i.test(withNiche.text), "rule 6: no invented compliment");
+
+  const noNiche = compose("invite", { invitation, creator: { ...creator, niche: "" }, fee: 12000 });
+  assert.ok(!noNiche.text.includes("small group of"), "a blank niche drops the sentence entirely");
+  assert.ok(noNiche.text.includes("INR 12,000"), "and the rest of the email still stands");
+});
+
+test("the counter says plainly that it is the limit, without naming a higher number", () => {
+  const msg = compose("counter", { invitation, creator, fee: 15000 });
+  assert.ok(msg.text.includes("INR 15,000"));
+  assert.ok(!msg.text.includes("25,000"));
+  assert.match(msg.text, /cannot go past it/);
 });
