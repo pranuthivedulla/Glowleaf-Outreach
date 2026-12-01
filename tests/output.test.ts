@@ -88,6 +88,23 @@ test("O6: the emailed summary and the response body are the same text", () => {
   for (const line of lines.split("\n")) assert.ok(email.text.includes(line), line);
 });
 
+test("every escalation is addressed to the manager's problem, not the creator's inbox", () => {
+  for (const type of ["escalation", "escalation_unreadable", "escalation_late"] as const) {
+    const msg = compose(type, { invitation, creator, fee: null, replyText: "something" });
+    assert.equal(msg.subject, "ESCALATION [INV-001]", type);
+    // These carry the approved maximum, which is exactly what a creator must never see.
+    assert.ok(msg.text.includes("Approved max"), type);
+    assert.ok(msg.text.includes(creator.email), `${type}: tells the manager who to reply to`);
+  }
+});
+
+test("a late reply escalation promises the creator nothing", () => {
+  const msg = compose("escalation_late", { invitation, creator, fee: null, replyText: "Yes, 12000 works" });
+  assert.match(msg.text, /already closed/);
+  assert.match(msg.text, /Nothing has been promised/);
+  assert.ok(msg.text.includes("Yes, 12000 works"));
+});
+
 test("the summary subject is exactly the brief's wording", () => {
   assert.equal(composeSummary("INV-001 | CONFIRMED | 12000", "Vitamin C serum launch").subject, "Creator outreach summary");
 });

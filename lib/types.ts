@@ -38,6 +38,7 @@ export type EmailType =
   | "confirm"
   | "escalation"
   | "escalation_unreadable" // the reply exists but could not be labelled; a human reads it
+  | "escalation_late" // a reply that arrived after the invitation had already closed
   | "summary"
   | "validation_error";
 

@@ -62,9 +62,25 @@ export function applyReply(
 ): Outcome {
   if (state.opted_out) return noop(state, "K2: creator opted out, reply ignored, nothing sent");
 
-  // A reply after a terminal status is logged and otherwise ignored.
+  /*
+   * A reply that arrives after the invitation has closed.
+   *
+   * The status does not change: the run is settled, the summary may already be with the
+   * manager, and rewriting history after she has read it would be worse than the problem.
+   * But dropping the reply in silence means a creator who answers the next morning is never
+   * responded to by anyone — and the brief's own instinct is that whatever the system
+   * cannot handle is the manager's call. So she is told, once, and she decides.
+   */
   if (isTerminal(state.status)) {
-    return noop(state, `reply after terminal status ${state.status}, ignored`);
+    if (state.status === "ESCALATED") {
+      return noop(state, "reply after escalation; the manager already has this one");
+    }
+    return {
+      state: clone(state),
+      send: ["escalation_late"],
+      quoted_fee: null,
+      reason: `reply arrived after the invitation closed as ${state.status}`,
+    };
   }
 
   const next = clone(state);

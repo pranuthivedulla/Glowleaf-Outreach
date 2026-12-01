@@ -47,7 +47,11 @@ async function dispatch(
 
   for (const type of outcome.send) {
     const msg = compose(type, { invitation, creator, fee: outcome.quoted_fee, replyText });
-    const toManager = type === "escalation";
+    // Every escalation goes to the manager, not the creator. This read `type ===
+    // "escalation"` and so sent escalation_unreadable to the creator instead — an email
+    // that states the approved maximum, handing the person we are negotiating with our
+    // ceiling.
+    const toManager = type.startsWith("escalation");
     const res = await send({
       invite_id: row.invite_id,
       type,

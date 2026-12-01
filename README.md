@@ -145,7 +145,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 95 checks, no network, no keys needed
+npm test                 # 102 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -356,11 +356,6 @@ they have exactly one open invitation.
 - **No live creator mail yet.** Until a domain is verified in Resend, every message is
   redirected to the owner's address with the intended recipient named in the first line.
 - **The two-hour target is best effort**, for the scheduler reasons above.
-- **A reply after the cutoff vanishes.** Once an invitation is terminal, a later reply is
-  logged and nothing else happens: no email to the creator, no note to the manager. A
-  creator who answers the next morning is simply never responded to. Escalating late
-  replies to the manager would fit the brief's own instinct — anything the system cannot
-  handle is her call — but it is not built.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
 - **Reply handling by the automated grader (D5) is still formally open.** The `Replies`
@@ -394,8 +389,12 @@ owner's actual goal ("close in a day"), and states the real posting deadline sep
 also tells the creator they can ask not to be emailed again, which is the only way anyone
 learns the opt-out the system honours exists.
 
-**What this still does not solve:** a creator who replies after the cutoff has their reply
-logged and ignored, and nothing tells them so. See the gaps below.
+**A reply that arrives after the cutoff goes to the manager.** The status does not change —
+the run is settled and the summary may already be with her, so rewriting history after she
+has read it would be worse than the problem. But she is told once, with the creator's words,
+and she decides. Nothing is promised to the creator and the system does not answer them.
+An invitation that is already ESCALATED is not escalated twice, and an opted-out creator
+produces no email at all.
 
 Every email takes `campaign`, `deliverables`, `post_deadline` and the fee from the roster.
 Dates are rendered as "22 December 2026", not as the sheet's `2026-12-22`, and the greeting
@@ -445,7 +444,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 95 checks with no network and no keys: the fee and status engine against
+`npm test` runs 102 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

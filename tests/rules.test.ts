@@ -257,9 +257,54 @@ test("ASK_AMOUNT with no readable number is treated as unclear, not as a fee", (
   assert.equal(o.state.fee_offered, 12000, "the standard fee stays on the table");
 });
 
-test("replies after a terminal status change nothing", () => {
+test("replies after a terminal status change no state, however large the ask", () => {
   const confirmed = applyReply(invited(), creator, "YES", null).state;
   const o = applyReply(confirmed, creator, "ASK_AMOUNT", 30000);
-  assert.deepEqual(o.send, []);
-  assert.equal(o.state.fee_agreed, 12000);
+  assert.equal(o.state.fee_agreed, 12000, "the agreed fee is untouched");
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.quoted_fee, null, "and no number is sent anywhere");
+  // The reply itself is not dropped in silence: the manager is told. See the late-reply
+  // tests below.
+  assert.deepEqual(o.send, ["escalation_late"]);
+});
+
+/**
+ * A reply that lands after the invitation closed. The brief says a no-response creator is
+ * not contacted again — that is about chasing them, not about ignoring one who did
+ * eventually answer. The manager hears about it; nothing is promised to the creator.
+ */
+test("a reply after NO_RESPONSE goes to the manager, and changes nothing", () => {
+  const closed = applyTimers(invited(), creator, atMinutes(121)).state;
+  assert.equal(closed.status, "NO_RESPONSE");
+
+  const late = applyReply(closed, creator, "YES", null);
+  assert.deepEqual(late.send, ["escalation_late"]);
+  assert.equal(late.state.status, "NO_RESPONSE", "the summary the manager already read stays true");
+  assert.equal(late.state.fee_agreed, null, "a late yes is not a deal");
+  assert.match(late.reason, /after the invitation closed as NO_RESPONSE/);
+});
+
+test("a reply after DECLINED is escalated too", () => {
+  const declined = applyReply(invited(), creator, "NO", null).state;
+  const late = applyReply(declined, creator, "ASK_AMOUNT", 13000);
+  assert.deepEqual(late.send, ["escalation_late"]);
+  assert.equal(late.state.fee_offered, 12000, "no new fee goes on the table");
+});
+
+test("a reply after CONFIRMED is escalated rather than renegotiated", () => {
+  const confirmed = applyReply(invited(), creator, "YES", null).state;
+  const late = applyReply(confirmed, creator, "ASK_AMOUNT", 14000);
+  assert.deepEqual(late.send, ["escalation_late"]);
+  assert.equal(late.state.fee_agreed, 12000, "the agreed fee is untouched");
+});
+
+test("a reply after an escalation is not escalated again", () => {
+  const escalated = applyReply(invited(), creator, "RIGHTS", null).state;
+  const again = applyReply(escalated, creator, "YES", null);
+  assert.deepEqual(again.send, [], "the manager already has this one");
+});
+
+test("K2 outranks it: a late reply from an opted-out creator sends nothing", () => {
+  const out = applyReply(invited(), creator, "OPT_OUT", null).state;
+  assert.deepEqual(applyReply(out, creator, "YES", null).send, []);
 });

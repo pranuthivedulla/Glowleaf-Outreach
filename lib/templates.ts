@@ -175,6 +175,19 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `Reply to ${creator.email} directly to take this one on.`,
       };
 
+    case "escalation_late":
+      return {
+        subject: `ESCALATION [${id}]`,
+        text:
+          `${creator.name} (${creator.creator_id}) has replied about ${inv.campaign}, but the ` +
+          `invitation had already closed, so the system has not answered them and will not.\n\n` +
+          `In their words:\n---\n${(ctx.replyText ?? "").trim()}\n---\n\n` +
+          `Invitation: ${id}\nStatus when they replied: see the summary for this run\n` +
+          `Deliverables: ${inv.deliverables}\nLive by: ${by}\n` +
+          `Standard fee: ${money(creator.standard_fee)}\nApproved max: ${money(creator.max_fee)}\n\n` +
+          `If you still want them, reply to ${creator.email} directly. Nothing has been promised.`,
+      };
+
     default:
       throw new Error(`compose() called with ${type}, which has its own builder`);
   }
