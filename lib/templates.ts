@@ -92,8 +92,13 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `What we are asking for: ${inv.deliverables}\n` +
           `Live by: ${by}\n` +
           `Fee: ${money(fee ?? creator.standard_fee)}\n\n` +
-          `Reply yes and we will send the product and the brief. If that fee does not work for you, ` +
-          `reply with the number that does and we will see what we can do.\n\n` +
+          // Deliberately does not advertise headroom. "Reply with the number that does and we
+          // will see what we can do" told every creator there was budget above the standard
+          // fee before they had asked for anything — and the rules will pay up to the max to
+          // anyone who does ask. The standard fee is the opening position, not a floor we
+          // announce. The creator can still name a figure, which is what the fee rules need.
+          `Reply yes and we will send the product and the brief. Do let us know whether this ` +
+          `works for you, and if it does not, what would.\n\n` +
           `We are confirming the line-up for this one today, so a quick no is as useful to us as a ` +
           `yes. If you would rather we did not email you again, say so and we will not.` +
           sign,

@@ -159,7 +159,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 130 checks, no network, no keys needed
+npm test                 # 132 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -417,6 +417,11 @@ Three rules hold across all of them:
 
 - **No fee above the creator's approved maximum**, ever. The caller guards it; the template
   only prints what it is handed.
+- **The invitation does not advertise headroom.** The rules will pay up to the approved
+  maximum to a creator who asks for it, so telling every creator up front that we "will see
+  what we can do" gives money away before anyone has negotiated. The standard fee is the
+  opening position. The email still asks them to say what would work, because the fee rules
+  need a figure; it just does not promise one. A test guards the phrasing.
 - **Nothing is claimed about the creator's work.** The roster records a niche, which is a
   category, not a compliment. "We loved your last reel" from a system that has never seen
   one is a fabrication, so the niche is only used to say which group was approached.
@@ -512,7 +517,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 130 checks with no network and no keys: the fee and status engine against
+`npm test` runs 132 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

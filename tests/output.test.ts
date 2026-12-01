@@ -290,3 +290,29 @@ test("a Postgres date reaches the template as an ISO date, not as 'Tue Dec 22'",
   assert.equal(isoDate("2026-12-22"), "2026-12-22", "a string that is already ISO is left alone");
   assert.equal(isoDate(null), "");
 });
+
+/**
+ * The opening email must not advertise that there is room above the standard fee. The
+ * rules will pay up to the approved maximum to a creator who asks, so telling every
+ * creator that we "will see what we can do" is money given away before anyone negotiates.
+ */
+test("the invitation does not signal that the fee is negotiable", () => {
+  const text = compose("invite", { invitation, creator, fee: 12000 }).text;
+  for (const leak of [
+    /see what we can do/i,
+    /flexib/i,
+    /negotiab/i,
+    /room (to|for) move/i,
+    /best (we can|offer)/i,
+    /starting (point|offer)/i,
+  ]) {
+    assert.ok(!leak.test(text), `the invitation hints at headroom: ${leak}`);
+  }
+  // It must still invite them to name a figure, or the fee rules never get one.
+  assert.match(text, /if it does not, what would/i);
+});
+
+test("the counter is allowed to say it is the limit, because it is", () => {
+  const text = compose("counter", { invitation, creator, fee: 15000 }).text;
+  assert.match(text, /cannot go past it/);
+});
