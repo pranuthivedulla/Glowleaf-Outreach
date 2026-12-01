@@ -94,10 +94,18 @@ export function applyReply(
       return { state: next, send: [], quoted_fee: null, reason: "opt-out: closed as DECLINED, no further email" };
     }
 
-    case "RIGHTS": {
-      // Neither agree nor refuse. The manager decides.
+    case "CONDITIONS": {
+      /*
+       * Anything the brief does not cover. Neither agreed to nor refused: the manager decides.
+       *
+       * This used to be RIGHTS and meant exclusivity or ad reuse only, which left a hole a
+       * live test walked straight through. A creator wrote "12000 works for me but I can do
+       * only 1 reel and 1 story" — the fee matched, so the system confirmed, and Glowleaf
+       * was committed to paying full price for half the deliverables. An acceptance with a
+       * condition attached is not an acceptance.
+       */
       next.status = "ESCALATED";
-      return { state: next, send: ["escalation"], quoted_fee: null, reason: "exclusivity or ad-rights request escalated" };
+      return { state: next, send: ["escalation"], quoted_fee: null, reason: "condition or change the brief does not cover, escalated" };
     }
 
     case "NO": {

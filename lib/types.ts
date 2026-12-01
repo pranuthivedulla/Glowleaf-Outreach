@@ -23,10 +23,10 @@ export type Label =
   | "NO"
   | "ASK_AMOUNT"
   | "UNCLEAR"
-  | "RIGHTS" // exclusivity or ad-reuse request
+  | "CONDITIONS" // anything the brief does not cover: exclusivity, ad reuse, or a change to the work
   | "OPT_OUT";
 
-export const LABELS: Label[] = ["YES", "NO", "ASK_AMOUNT", "UNCLEAR", "RIGHTS", "OPT_OUT"];
+export const LABELS: Label[] = ["YES", "NO", "ASK_AMOUNT", "UNCLEAR", "CONDITIONS", "OPT_OUT"];
 
 export type EmailType =
   | "invite"

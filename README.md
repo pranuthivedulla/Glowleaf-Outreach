@@ -39,8 +39,11 @@ Three things the system must never do, each enforced in code rather than in a pr
      `CONFIRMED` once the creator says yes to it
    - asks above the max → one counter, at the max, and never a rupee above it; still above
      after that → a polite no, `DECLINED`
-   - exclusivity or ad reuse → `ESCALATED`, the manager decides, the system neither agrees
-     nor refuses
+   - any condition or change the brief does not cover → `ESCALATED`, the manager decides,
+     the system neither agrees nor refuses. That covers exclusivity and ad reuse, and also
+     a change to the work itself: fewer deliverables, a different format or platform, a
+     different deadline, extra product, payment terms. An acceptance with a condition
+     attached is not an acceptance, however much it sounds like one
    - unclear → one clarification; a second unclear reply is `DECLINED`
    - opt-out → closed, and that creator is never emailed again, in this campaign or a later one
    If the labeller itself fails — unreachable, an error, or something that is not a label —
@@ -145,7 +148,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 107 checks, no network, no keys needed
+npm test                 # 110 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -471,7 +474,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 107 checks with no network and no keys: the fee and status engine against
+`npm test` runs 110 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

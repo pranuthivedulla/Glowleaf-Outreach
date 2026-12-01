@@ -33,8 +33,13 @@ Labels, choose exactly one:
 - NO: declines, not interested, cannot do it.
 - ASK_AMOUNT: names or implies a fee, whether they are asking for more, agreeing at a number,
   or restating one. Give the number.
-- RIGHTS: asks for exclusivity, category exclusivity, usage or reuse of their content in paid ads,
-  whitelisting, or any right beyond the post itself. Use this even if they also name a number.
+- CONDITIONS: attaches any condition, or asks for anything that is not simply the fee.
+  That includes: exclusivity or category exclusivity; usage, reuse or whitelisting of their
+  content in paid ads; a change to what they will deliver (fewer posts, a different format,
+  a different platform); a different deadline; extra product; payment terms.
+  Use this even if they also name a number, and even if they sound like they are agreeing.
+  An acceptance with a condition attached is not an acceptance: "12000 works but I can only
+  do 1 reel instead of 2" is CONDITIONS, not YES and not ASK_AMOUNT.
 - OPT_OUT: asks not to be contacted or emailed again, or to be removed from the list.
 - UNCLEAR: anything else, including an empty reply, an out-of-office, a question you cannot answer,
   or a reply you cannot confidently place in the labels above.
@@ -79,7 +84,10 @@ export function parseLabelJson(text: string): LabelResult {
   if (!m) return { label: "UNCLEAR", amount: null, fallback: true, raw: text };
   try {
     const o = JSON.parse(m[0]) as { label?: string; amount?: unknown };
-    const label = String(o.label ?? "").toUpperCase() as Label;
+    // RIGHTS was this label's old, narrower name. A model that still answers with it means
+    // the same thing, so it is read rather than discarded as unparseable.
+    const raw = String(o.label ?? "").toUpperCase();
+    const label = (raw === "RIGHTS" ? "CONDITIONS" : raw) as Label;
     if (!LABELS.includes(label)) return { label: "UNCLEAR", amount: null, fallback: true, raw: text };
     return { label, amount: label === "ASK_AMOUNT" ? parseAmount(o.amount) : parseAmount(o.amount), fallback: false, raw: text };
   } catch {

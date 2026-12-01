@@ -121,3 +121,9 @@ test("a missing key or junk from the model is a labeller failure", async () => {
   assert.equal(parseLabelJson("<html>502 Bad Gateway</html>").fallback, true);
   assert.equal(parseLabelJson('{"label":"PROBABLY_YES"}').fallback, true);
 });
+
+test("the old RIGHTS label is still understood, rather than discarded as unparseable", () => {
+  const out = parseLabelJson('{"label":"RIGHTS","amount":null}');
+  assert.equal(out.label, "CONDITIONS", "same meaning, narrower old name");
+  assert.equal(out.fallback, false);
+});

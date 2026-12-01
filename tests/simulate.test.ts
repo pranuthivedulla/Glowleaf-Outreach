@@ -102,7 +102,7 @@ test("the demo roster produces the brief's four statuses", async () => {
     ["YES", null],
     ["ASK_AMOUNT", 20000],
     ["ASK_AMOUNT", 18000],
-    ["RIGHTS", null],
+    ["CONDITIONS", null],
     ["UNCLEAR", null],
     ["UNCLEAR", null],
     ["OPT_OUT", null],

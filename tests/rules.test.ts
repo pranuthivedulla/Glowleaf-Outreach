@@ -112,7 +112,7 @@ test("C5c: a yes to the counter confirms at the max, never above it", () => {
 });
 
 test("C6: exclusivity or ad rights escalates, and nothing is agreed", () => {
-  const o = applyReply(invited(), creator, "RIGHTS", null);
+  const o = applyReply(invited(), creator, "CONDITIONS", null);
   assert.equal(o.state.status, "ESCALATED");
   assert.deepEqual(o.send, ["escalation"]);
   assert.equal(o.state.fee_agreed, null);
@@ -231,7 +231,7 @@ test("C9/K2: after an opt-out, nothing is ever sent again", () => {
   assert.equal(out.state.status, "DECLINED");
   assert.deepEqual(out.send, [], "not even an acknowledgement");
 
-  for (const label of ["YES", "ASK_AMOUNT", "UNCLEAR", "RIGHTS"] as const) {
+  for (const label of ["YES", "ASK_AMOUNT", "UNCLEAR", "CONDITIONS"] as const) {
     const after = applyReply(out.state, creator, label, 13000);
     assert.deepEqual(after.send, [], `${label} after opt-out must send nothing`);
   }
@@ -299,7 +299,7 @@ test("a reply after CONFIRMED is escalated rather than renegotiated", () => {
 });
 
 test("a reply after an escalation is not escalated again", () => {
-  const escalated = applyReply(invited(), creator, "RIGHTS", null).state;
+  const escalated = applyReply(invited(), creator, "CONDITIONS", null).state;
   const again = applyReply(escalated, creator, "YES", null);
   assert.deepEqual(again.send, [], "the manager already has this one");
 });
@@ -307,4 +307,28 @@ test("a reply after an escalation is not escalated again", () => {
 test("K2 outranks it: a late reply from an opted-out creator sends nothing", () => {
   const out = applyReply(invited(), creator, "OPT_OUT", null).state;
   assert.deepEqual(applyReply(out, creator, "YES", null).send, []);
+});
+
+/**
+ * An acceptance with a condition attached is not an acceptance.
+ *
+ * A live test on 1 Dec 2026 sent "12000 works for me but I can do only 1 reel and 1 story".
+ * The label set had no category for a change to the work, so it came back as ASK_AMOUNT at
+ * the fee already on the table, and the system confirmed — committing Glowleaf to full price
+ * for half the deliverables. The label now covers any condition, and it escalates.
+ */
+test("a creator who accepts the fee but changes the deliverables is escalated, not confirmed", () => {
+  const o = applyReply(invited(), creator, "CONDITIONS", 12000);
+  assert.equal(o.state.status, "ESCALATED");
+  assert.equal(o.state.fee_agreed, null, "no deal: the scope is not what was offered");
+  assert.deepEqual(o.send, ["escalation"]);
+  assert.match(o.reason, /condition or change the brief does not cover/);
+});
+
+test("a condition outranks the fee matching, whatever number comes with it", () => {
+  for (const amount of [null, 12000, 14000, 99000]) {
+    const o = applyReply(invited(), creator, "CONDITIONS", amount);
+    assert.equal(o.state.status, "ESCALATED", `amount ${amount}`);
+    assert.equal(o.quoted_fee, null, "and no fee is quoted back");
+  }
 });
