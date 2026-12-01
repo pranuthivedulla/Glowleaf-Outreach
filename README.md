@@ -216,7 +216,12 @@ prints what to do.
   that when it is between `YES` and `UNCLEAR` it should choose `UNCLEAR`: a wrong yes
   creates a contract, a wrong unclear asks one polite question.
 
-Spikes A, B, D, E are still blocked on Resend and Neon accounts. F passes locally.
+**Spike D, Neon: passed, 1 Dec 2026.** Schema created on a free-tier project in
+ap-southeast-1 (six tables and the sends_today view), a row written, read back and deleted.
+Pooled connection string, SSL on. `scripts/init-db.ts` had to lose its top-level await:
+the package is CommonJS and tsx will not transform it.
+
+Spikes A, B and E are still blocked on a Resend account. F passes locally.
 
 ## Known gaps, stated rather than hidden
 
