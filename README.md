@@ -246,13 +246,24 @@ That run found two more defects, both now fixed:
 `pranuthi_vedulla@pg27.mesaschool.co`, one to itself and one to an outside address, both
 delivered, both with an `[INV-TEST]` subject.
 
-**Spike B, reading replies: partly verified, 1 Dec 2026.** Proven: the inbox is readable,
-message bodies are extracted from their MIME parts, subjects are parsed and `[INV-xxx]` is
-found. Not proven: a reply from an address the system does not own being picked up and
-acted on. The test reply came from the sending account itself, which `-from:me` correctly
-filters out, so the path a grader will actually exercise has not been run end to end. It is
-the one gap worth closing before a graded run — send an invitation to an address someone
-else controls and reply from there.
+**Spike B, reading replies: passed, 1 Dec 2026**, on the second attempt. The first reply
+came from the sending account itself and `-from:me` correctly filtered it out, which proved
+the filter and nothing else. Run again against an address the system does not own, the whole
+chain ran on real mail:
+
+| | |
+|---|---|
+| Invitation sent | `[INV-LIVE-1]`, delivered |
+| Reply, from another address | "Bhai 14k kar do, baaki sab theek hai." |
+| Collected | `-from:me` let it through, matched on the subject |
+| Quoted trail | stripped before labelling; `raw_body` keeps the whole message |
+| Gemini | `ASK_AMOUNT`, 14000 — Hinglish, from a live inbox |
+| Rules | 14000 ≤ 15000 max, so proposed at exactly 14000, `fee_agreed` null |
+| Second reply | "Yes, I accept." → `CONFIRMED` at 14000 |
+| Emails | invite, proposal, confirm — all delivered |
+| Summary | sent to the manager once the only invitation was terminal |
+
+`simulated: false` on both replies: this was the real path, not the replay.
 
 **Spike E, the scheduler: passed, 1 Dec 2026.** GitHub Actions called
 `https://glowleafoutreach.vercel.app/api/check` with the shared secret and got HTTP 200 in
@@ -263,7 +274,7 @@ else controls and reply from there.
  "summaries_sent":["RUN-20261201053108-0920"]}
 ```
 
-All six spikes have now run. A, C, D, E and F pass; B is partly verified, as above.
+All six spikes pass.
 
 ## Email: Gmail, not a domain
 

@@ -20,11 +20,16 @@ async function run(req: NextRequest) {
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
-    const { sends, summaries } = await tick(new Date());
+    const { sends, summaries, polled, inbox } = await tick(new Date());
     return NextResponse.json({
       ok: true,
       at: new Date().toISOString(),
       ms: Date.now() - started,
+      // What the inbox read found, and what it could not place. tick() returned these and
+      // the response threw them away, which made a reply that was collected but unmatched
+      // indistinguishable from no reply at all.
+      polled: polled ?? 0,
+      inbox: inbox ?? [],
       sends,
       summaries_sent: summaries,
     });
