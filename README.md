@@ -280,16 +280,27 @@ chain ran on real mail:
 
 `simulated: false` on both replies: this was the real path, not the replay.
 
-**Spike E, the scheduler: passed, 1 Dec 2026.** GitHub Actions called
+**Spike E, the scheduler: half passed, 1 Dec 2026.** GitHub Actions called
 `https://glowleafoutreach.vercel.app/api/check` with the shared secret and got HTTP 200 in
-21 seconds, most of it waking Neon and reading the inbox. The response:
+21 seconds — but that was a **manual** run. What it proves is that the workflow, the
+secrets and the endpoint all work when something triggers them.
 
-```
-{"ok":true,"at":"2026-12-01T10:14:24.619Z","ms":20952,"sends":[],
- "summaries_sent":["RUN-20261201053108-0920"]}
-```
+**The `schedule` trigger has never fired.** After a live run left an invitation waiting, it
+sat unclosed for 96 minutes and the Actions page showed exactly one workflow run, event
+`workflow_dispatch`. One manual tick then closed it instantly, so the timers and the logic
+were never at fault: nothing was calling them.
 
-All six spikes pass.
+The workflow is valid (`cron: "*/5 * * * *"` on the default branch) and `workflow_dispatch`
+runs fine, so this is GitHub's scheduler rather than a misconfiguration. Its cron is
+documented as best effort and is unreliable in practice on free runners. D7 anticipated
+delay; it did not anticipate silence.
+
+**What this means for the claim.** Unattended operation is not currently demonstrated. The
+mechanism works on demand; the clock behind it does not reliably tick. Anything that needs
+to happen without a human — the 60-minute reminder, the two-hour cutoff, the summary —
+depends on a trigger that has so far never arrived on its own.
+
+Five spikes pass. E passes on demand and not on its schedule, as above.
 
 ## Email: Gmail, not a domain
 
@@ -427,6 +438,9 @@ live mailbox does not need to outlive the submission.
 - **No live creator mail yet.** Until a domain is verified in Resend, every message is
   redirected to the owner's address with the intended recipient named in the first line.
 - **The two-hour target is best effort**, for the scheduler reasons above.
+- **The scheduler has never run on its own.** The workflow is correct and runs when
+  triggered by hand, but GitHub's `schedule` event has not fired once. Until it does, or an
+  external pinger calls `/api/check` instead, every timed behaviour needs a manual trigger.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
 - **Reply handling by the automated grader (D5) is still formally open.** The `Replies`
