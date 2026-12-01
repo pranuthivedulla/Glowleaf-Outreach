@@ -26,6 +26,8 @@ export interface SendRequest {
   text: string;
   /** Set for creator-bound mail. Blocks the send when the creator has opted out. */
   creator_opted_out?: boolean;
+  /** The Message-ID of the creator's reply this answers, so the thread stays one thread. */
+  in_reply_to?: string;
 }
 
 export type SendResult =
@@ -88,6 +90,7 @@ export async function send(req: SendRequest): Promise<SendResult> {
         subject: req.subject,
         text,
         replyTo: process.env.RESEND_REPLY_TO?.trim() || undefined,
+        inReplyTo: req.in_reply_to,
       });
       await sql()`
         UPDATE emails_sent SET provider_id = ${sent.id}, sent_at = now()

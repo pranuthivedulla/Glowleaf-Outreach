@@ -44,6 +44,21 @@ function nicheLine(niche: string): string {
   return n ? ` We are putting together a small group of ${n} creators for it.` : "";
 }
 
+/**
+ * One subject for the whole negotiation.
+ *
+ * The brief puts the invite id in the subject "so that the creator and the manager can find
+ * the thread" — and a subject that changes with every message defeats exactly that. Mail
+ * clients thread on the subject when they have nothing better, so an invitation, a proposal
+ * and a confirmation used to arrive as three unrelated conversations. They are one now.
+ *
+ * Manager-facing mail keeps its own subjects: an escalation must read ESCALATION [INV-xxx]
+ * and the summary must read "Creator outreach summary", both fixed by the brief.
+ */
+export function threadSubject(inviteId: string, campaign: string): string {
+  return `[${inviteId}] ${campaign} with Glowleaf`;
+}
+
 export function subjectFor(type: EmailType, inviteId: string): string {
   if (type === "summary") return "Creator outreach summary";
   if (type === "escalation") return `ESCALATION [${inviteId}]`;
@@ -61,13 +76,14 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
   const { invitation: inv, creator, fee } = ctx;
   const id = inv.invite_id;
   const name = firstName(creator.name);
+  const thread = threadSubject(id, inv.campaign);
   const by = readableDate(inv.post_deadline);
   const sign = "\n\nThanks,\nGlowleaf creator partnerships";
 
   switch (type) {
     case "invite":
       return {
-        subject: `[${id}] ${inv.campaign} with Glowleaf`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `We are Glowleaf, a skincare brand out of Mumbai, and we would like to work with you on ` +
@@ -84,7 +100,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "reminder":
       return {
-        subject: `[${id}] Still hoping to hear from you about ${inv.campaign}`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `Following up on ${inv.campaign} at ${money(fee ?? creator.standard_fee)} — ` +
@@ -95,7 +111,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "proposal":
       return {
-        subject: `[${id}] ${money(fee!)} for ${inv.campaign}`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `${money(fee!)} works for us: ${inv.deliverables} on ${inv.campaign}, live by ${by}.\n\n` +
@@ -105,7 +121,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "counter":
       return {
-        subject: `[${id}] ${money(fee!)} is as far as we can go`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `Thank you for being straight with us about your rate. ${money(fee!)} is the most we have ` +
@@ -117,7 +133,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "clarify":
       return {
-        subject: `[${id}] One quick thing on ${inv.campaign}`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `Sorry — we did not want to guess at your reply. Two things would settle it: are you in ` +
@@ -128,7 +144,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "decline":
       return {
-        subject: `[${id}] We cannot match that fee`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `That is a fair rate and we understand it, but it is above what we have approved for this ` +
@@ -139,7 +155,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
 
     case "confirm":
       return {
-        subject: `[${id}] Confirmed at ${money(fee!)}`,
+        subject: thread,
         text:
           `Hi ${name},\n\n` +
           `Confirmed at ${money(fee!)}.\n\n` +

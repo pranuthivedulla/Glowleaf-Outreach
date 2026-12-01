@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { allTerminal, buildSummary } from "../lib/summary.ts";
-import { compose, composeSummary, firstName, readableDate } from "../lib/templates.ts";
+import { compose, composeSummary, firstName, readableDate, threadSubject } from "../lib/templates.ts";
 import { parseAmount, parseLabelJson } from "../lib/label.ts";
 import { inviteIdFromSubject, verifySvix } from "../lib/webhook.ts";
 import type { Creator, Invitation, InviteState } from "../lib/types.ts";
@@ -206,4 +206,29 @@ test("the counter says plainly that it is the limit, without naming a higher num
   assert.ok(msg.text.includes("INR 15,000"));
   assert.ok(!msg.text.includes("25,000"));
   assert.match(msg.text, /cannot go past it/);
+});
+
+/**
+ * One conversation per invitation. A subject that changed with every message meant an
+ * invitation, a proposal and a confirmation arrived as three unrelated threads — the
+ * opposite of what the brief wants the invite id in the subject to achieve.
+ */
+test("every creator-facing email shares one subject, so it is one thread", () => {
+  const subjects = new Set(
+    (["invite", "reminder", "proposal", "counter", "clarify", "decline", "confirm"] as const).map(
+      (type) => compose(type, { invitation, creator, fee: 13000 }).subject,
+    ),
+  );
+  assert.equal(subjects.size, 1, `expected one subject, got ${[...subjects].join(" | ")}`);
+  assert.equal([...subjects][0], "[INV-001] Vitamin C serum launch with Glowleaf");
+});
+
+test("the manager's mail keeps its own subjects, which the brief fixes", () => {
+  assert.equal(compose("escalation", { invitation, creator, fee: null }).subject, "ESCALATION [INV-001]");
+  assert.equal(composeSummary("x", "y").subject, "Creator outreach summary");
+});
+
+test("the thread subject still starts with the invite id, whatever the campaign is called", () => {
+  assert.equal(threadSubject("INV-042", "Retinol relaunch"), "[INV-042] Retinol relaunch with Glowleaf");
+  assert.ok(threadSubject("INV-042", "x").startsWith("[INV-042]"));
 });

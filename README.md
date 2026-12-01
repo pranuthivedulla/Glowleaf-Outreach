@@ -145,7 +145,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 102 checks, no network, no keys needed
+npm test                 # 107 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -331,6 +331,13 @@ because `replies.provider_id` is unique and holds the Gmail message id.
 
 Spike B no longer needs a deployed URL: `npm run spike -- B` reads the inbox from here.
 
+**One conversation per invitation.** Every creator-facing email shares a single subject,
+`[INV-xxx] <campaign> with Glowleaf`, and a message answering a creator's reply carries
+`In-Reply-To` and `References` pointing at their Message-ID. Without both, an invitation, a
+proposal and a confirmation land as three unrelated threads — which is the opposite of what
+the brief wants the invite id in the subject to achieve. Manager-facing mail keeps its own
+subjects, because the brief fixes them: `ESCALATION [INV-xxx]` and `Creator outreach summary`.
+
 **The quoted original is cut off before labelling.** A reply carries the whole invitation
 underneath it, and the invitation contains the fee we offered. Unstripped, a creator writing
 "interested, send me more info" hands the labeller a message containing our own number, which
@@ -464,7 +471,7 @@ the tone of the polite no and the escalation. Both are judged by hand, by design
 
 ## Tests
 
-`npm test` runs 102 checks with no network and no keys: the fee and status engine against
+`npm test` runs 107 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine

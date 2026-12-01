@@ -57,7 +57,8 @@ export const STATEMENTS: string[] = [
      provider_id   text UNIQUE,
      simulated     boolean NOT NULL DEFAULT false,
      pending       boolean NOT NULL DEFAULT false,
-     attempts      integer NOT NULL DEFAULT 0
+     attempts      integer NOT NULL DEFAULT 0,
+     message_id    text
    )`,
 
   `CREATE TABLE IF NOT EXISTS emails_sent (
@@ -75,6 +76,8 @@ export const STATEMENTS: string[] = [
   // A reply the labeller could not read waits here instead of being charged to the creator.
   `ALTER TABLE replies ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false`,
   `ALTER TABLE replies ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0`,
+  // The RFC 822 Message-ID, kept so a reply can be threaded onto the right message.
+  `ALTER TABLE replies ADD COLUMN IF NOT EXISTS message_id text`,
   `CREATE INDEX IF NOT EXISTS replies_pending_idx ON replies (pending) WHERE pending`,
 
   // The guard behind E10 and E11: a reminder claimed by one tick cannot be claimed by another.

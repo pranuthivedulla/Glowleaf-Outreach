@@ -34,6 +34,7 @@ async function dispatch(
   creator: Creator & { opted_out?: boolean },
   outcome: Outcome,
   replyText?: string,
+  inReplyTo?: string,
 ): Promise<SendLog[]> {
   const log: SendLog[] = [];
   const invitation: Invitation = {
@@ -59,6 +60,9 @@ async function dispatch(
       subject: msg.subject,
       text: msg.text,
       creator_opted_out: !toManager && (outcome.state.opted_out || creator.opted_out === true),
+      // Only creator-facing mail threads onto their reply; the manager's escalation is a
+      // new conversation with a different person.
+      in_reply_to: toManager ? undefined : inReplyTo,
     });
     log.push({
       invite_id: row.invite_id,
@@ -124,6 +128,7 @@ export async function handleReply(
   body: string,
   providerId: string | null,
   simulated = false,
+  messageId?: string,
 ): Promise<{ handled: boolean; note: string; sends: SendLog[] }> {
   // E9: a reply for an unknown invite is logged and nothing is sent.
   const row = await getInvitation(inviteId);
@@ -170,13 +175,13 @@ export async function handleReply(
       : applyReply(stateOf(row), creator, label, amount);
 
   await sql()`
-    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated, attempts)
+    INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated, attempts, message_id)
     VALUES (${inviteId}, ${body}, ${disposition.kind === "apply" ? label : null}, ${amount},
-            ${outcome.reason}, ${providerId}, ${simulated}, 1)
+            ${outcome.reason}, ${providerId}, ${simulated}, 1, ${messageId ?? null})
     ON CONFLICT DO NOTHING
   `;
   await saveState(inviteId, outcome.state);
-  const sends = await dispatch(row, creator, outcome, written);
+  const sends = await dispatch(row, creator, outcome, written, messageId);
   return { handled: true, note: outcome.reason, sends };
 }
 
@@ -233,7 +238,7 @@ export async function pollInbox(): Promise<{ polled: number; replies: PolledRepl
       continue;
     }
 
-    const res = await handleReply(inviteId, m.body, m.id, false);
+    const res = await handleReply(inviteId, m.body, m.id, false, m.messageId);
     sends.push(...res.sends);
     out.push({ message_id: m.id, invite_id: inviteId, from: m.from, matched_by: matchedBy, note: res.note });
   }

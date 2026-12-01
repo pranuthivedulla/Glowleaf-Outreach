@@ -108,3 +108,21 @@ test("the transport defaults to Gmail when a refresh token exists", () => {
     if (saved[1] !== undefined) process.env.GMAIL_REFRESH_TOKEN = saved[1];
   }
 });
+
+test("a reply carries the headers that thread it", () => {
+  const raw = buildMessage({
+    to: "a@b.com",
+    subject: "[INV-001] Vitamin C serum launch with Glowleaf",
+    text: "yes",
+    inReplyTo: "<CAF=abc123@mail.gmail.com>",
+  });
+  assert.match(raw, /^In-Reply-To: <CAF=abc123@mail\.gmail\.com>\r\n/m);
+  // Gmail reads In-Reply-To; Outlook and Thunderbird read References.
+  assert.match(raw, /^References: <CAF=abc123@mail\.gmail\.com>\r\n/m);
+});
+
+test("a first contact carries neither header, having nothing to reply to", () => {
+  const raw = buildMessage({ to: "a@b.com", subject: "x", text: "y" });
+  assert.ok(!raw.includes("In-Reply-To:"));
+  assert.ok(!raw.includes("References:"));
+});

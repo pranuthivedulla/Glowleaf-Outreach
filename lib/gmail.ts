@@ -96,13 +96,21 @@ export interface Rfc822 {
   subject: string;
   text: string;
   replyTo?: string;
+  /** The creator's Message-ID, when this message answers one. Threads the conversation. */
+  inReplyTo?: string;
 }
 
 export function buildMessage(m: Rfc822): string {
+  // In-Reply-To alone is enough for Gmail; References is what Outlook and Thunderbird
+  // read, so both go out. A constant subject carries the rest.
+  const parent = m.inReplyTo?.trim();
+
   const headers = [
     m.from ? `From: ${m.from}` : null,
     `To: ${m.to}`,
     m.replyTo ? `Reply-To: ${m.replyTo}` : null,
+    parent ? `In-Reply-To: ${parent}` : null,
+    parent ? `References: ${parent}` : null,
     `Subject: ${encodeHeader(m.subject)}`,
     "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"',
@@ -168,6 +176,8 @@ export function header(msg: GmailMessage, name: string): string {
 export interface IncomingMail {
   id: string;
   threadId: string;
+  /** The RFC 822 Message-ID, which is what a reply must point at to thread. */
+  messageId: string;
   from: string;
   subject: string;
   body: string;
@@ -190,6 +200,7 @@ export async function listIncoming(query = "-from:me newer_than:2d", max = 25): 
     out.push({
       id: msg.id,
       threadId: msg.threadId,
+      messageId: header(msg, "Message-ID") || header(msg, "Message-Id"),
       from: header(msg, "From"),
       subject: header(msg, "Subject"),
       body: extractBody(msg.payload),
