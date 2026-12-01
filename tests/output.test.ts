@@ -78,6 +78,17 @@ test("O4: the escalation names the invitation and quotes the creator's own words
   assert.ok(!/we agree|we accept/i.test(msg.text), "the system neither agrees nor refuses");
 });
 
+test("O6: the emailed summary and the response body are the same text", () => {
+  const lines = buildSummary([
+    { invite_id: "INV-001", state: st("CONFIRMED", 12000) },
+    { invite_id: "INV-002", state: st("NO_RESPONSE", null) },
+  ]);
+  const email = composeSummary(lines, "Vitamin C serum launch");
+  assert.ok(email.text.includes(lines), "the email carries the response body's lines verbatim");
+  for (const line of lines.split("
+")) assert.ok(email.text.includes(line), line);
+});
+
 test("the summary subject is exactly the brief's wording", () => {
   assert.equal(composeSummary("INV-001 | CONFIRMED | 12000", "Vitamin C serum launch").subject, "Creator outreach summary");
 });

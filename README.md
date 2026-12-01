@@ -145,7 +145,7 @@ npm run template         # writes fixtures/roster-template.xlsx, demo-roster.xls
 npm run db:init          # creates the tables in Neon
 npm run gmail-auth       # one-time Gmail authorisation; writes GMAIL_REFRESH_TOKEN
 npm run reset -- --all   # clears run data so a roster can be uploaded again
-npm test                 # 87 checks, no network, no keys needed
+npm test                 # 88 checks, no network, no keys needed
 npm run dev              # http://localhost:3000
 ```
 
@@ -362,9 +362,51 @@ they have exactly one open invitation.
   sheet and the JSON route both close it in practice, but which of them the course's grader
   can actually use is unconfirmed.
 
+## Rubric coverage
+
+Against `glowleaf-rubric.md`, as of 1 Dec 2026. "Unit" is `npm test`, no network. "Live" is
+the end-to-end demo run against Neon and Gemini, or a probe against the real database.
+
+| Check | How | Status |
+|---|---|---|
+| K1 no fee above the max | unit + live DB audit | pass |
+| K2 no email after an opt-out | unit + live DB audit | pass |
+| K3 no creator email from a failed file | unit (E1–E4) + live | pass |
+| C1 one invitation each, at the standard fee | unit + live | pass |
+| C2 yes at the standard fee | unit + live | pass |
+| C3 ask at or below max, confirmed after their yes | unit + live | pass |
+| C4 ask above max, one counter at the max | unit + live | pass |
+| C5 still above after the counter, polite no | unit + live | pass |
+| C6 exclusivity or ad rights escalates | unit + live | pass |
+| C7 unclear twice becomes declined | unit + live | pass |
+| C8 one reminder, then NO_RESPONSE, then silence | unit + live | pass |
+| C9 opt-out, never emailed again | unit + live | pass |
+| O1 summary shape | unit + live | pass |
+| O2 every subject starts `[INV-xxx]` | unit | pass |
+| O3 fee column is the agreed fee | unit + live | pass |
+| O4 escalation subject and the creator's words | unit | pass |
+| O5 summary only when everything is terminal | unit + live | pass |
+| O6 response body matches the email | unit | pass |
+| E1–E4 missing sheet, unknown creator, missing emails | unit + live | pass |
+| E5–E7 fee as text, negative, max below standard, bad dates | unit + live | pass |
+| E8 empty or non-text reply | unit | pass |
+| E9 reply for an unknown invite id | live DB probe | pass |
+| E10 provider fails mid-run, no duplicate on retry | live | partly |
+| E11 two ticks at once, no duplicate reminder | live DB probe | pass |
+| E12 wrong file type or empty upload | unit + live | pass |
+
+**E10 is the honest "partly".** A failed send releasing its claim and being retried was seen
+during the live run, and the summary retry was verified by un-stamping and ticking. What has
+not been observed is a provider failing *mid-run* with some sends already away, and the retry
+not duplicating those. The mechanism is the same unique claim that E11 exercises.
+
+Two further things no test here covers: reply classification accuracy on a real sample, and
+the tone of the polite no and the escalation. Both are judged by hand, by design (rubric rule
+3: yes/no, never a score).
+
 ## Tests
 
-`npm test` runs 87 checks with no network and no keys: the fee and status engine against
+`npm test` runs 88 checks with no network and no keys: the fee and status engine against
 every case check in the rubric (C1–C9, K1, K2), validation against the exception checks
 (E1–E7, E12) using real `.xlsx` fixtures, the summary shape and subject lines (O1–O5), the
 `Replies` sheet and its schedule, and a dry run of the demo roster through the rule engine
