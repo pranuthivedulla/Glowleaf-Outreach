@@ -77,8 +77,8 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `Fee: ${money(fee ?? creator.standard_fee)}\n\n` +
           `Reply yes and we will send the product and the brief. If that fee does not work for you, ` +
           `reply with the number that does and we will see what we can do.\n\n` +
-          `We are closing this campaign off today, so even a quick no helps us plan. If you would ` +
-          `rather we did not email you again, say so and we will not.` +
+          `We are confirming the line-up for this one today, so a quick no is as useful to us as a ` +
+          `yes. If you would rather we did not email you again, say so and we will not.` +
           sign,
       };
 
@@ -89,8 +89,7 @@ export function compose(type: EmailType, ctx: Ctx): Composed {
           `Hi ${name},\n\n` +
           `Following up on ${inv.campaign} at ${money(fee ?? creator.standard_fee)} — ` +
           `${inv.deliverables}, live by ${by}.\n\n` +
-          `We are closing the list today, so a no is as useful to us as a yes. This is the last ` +
-          `email we will send unless you reply.` +
+          `We are confirming the line-up today. This is the last email we will send unless you reply.` +
           sign,
       };
 

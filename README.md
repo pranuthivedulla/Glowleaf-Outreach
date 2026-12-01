@@ -356,6 +356,11 @@ they have exactly one open invitation.
 - **No live creator mail yet.** Until a domain is verified in Resend, every message is
   redirected to the owner's address with the intended recipient named in the first line.
 - **The two-hour target is best effort**, for the scheduler reasons above.
+- **A reply after the cutoff vanishes.** Once an invitation is terminal, a later reply is
+  logged and nothing else happens: no email to the creator, no note to the manager. A
+  creator who answers the next morning is simply never responded to. Escalating late
+  replies to the manager would fit the brief's own instinct — anything the system cannot
+  handle is her call — but it is not built.
 - **The template is the current one.** `launch_date` and `currency` (decision D4) are not
   in it and are not read.
 - **Reply handling by the automated grader (D5) is still formally open.** The `Replies`
@@ -377,10 +382,20 @@ Three rules hold across all of them:
 - **No deal is implied before it exists.** A proposal and a counter both ask for a yes; only
   the confirmation states a fee as agreed.
 
-The invitation says the campaign closes today, because it does — the cutoff is two hours
-from the upload, and a creator who replies tomorrow would otherwise find a deal that had
-quietly expired. It also tells them they can ask not to be emailed again, which is the only
-way a creator learns that the opt-out the system honours exists.
+**Two clocks, and they are not the same one.** The brief's two hours is the manager's: she
+uploads, and hears back once with everyone confirmed or accounted for, where NO_RESPONSE is
+one of the ways to be accounted for. It is not a deadline imposed on the creator, and the
+emails must not present it as one — a brand asking for a post on 22 December while telling
+the creator the campaign ends today is either lying or applying manufactured urgency, and a
+creator who has read a hundred brand emails will read it as the second.
+
+So the invitation says the line-up is being confirmed today, which is true and is the
+owner's actual goal ("close in a day"), and states the real posting deadline separately. It
+also tells the creator they can ask not to be emailed again, which is the only way anyone
+learns the opt-out the system honours exists.
+
+**What this still does not solve:** a creator who replies after the cutoff has their reply
+logged and ignored, and nothing tells them so. See the gaps below.
 
 Every email takes `campaign`, `deliverables`, `post_deadline` and the fee from the roster.
 Dates are rendered as "22 December 2026", not as the sheet's `2026-12-22`, and the greeting

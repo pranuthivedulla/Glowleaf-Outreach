@@ -161,9 +161,13 @@ test("the invitation says what is wanted, when, and what it pays", () => {
   assert.ok(!msg.text.includes("Ananya Rao"), "no surname in the greeting");
 });
 
-test("the invitation tells the creator the campaign closes today, because it does", () => {
+test("the invitation says the line-up is confirmed today, not that the campaign ends today", () => {
   const msg = compose("invite", { invitation, creator, fee: 12000 });
-  assert.match(msg.text, /closing this campaign off today/);
+  assert.match(msg.text, /confirming the line-up for this one today/);
+  // The campaign posts on the deadline; only the decision happens today. Saying otherwise
+  // is both false and the kind of manufactured urgency a creator reads straight through.
+  assert.ok(!/campaign (closes|ends) today/i.test(msg.text));
+  assert.ok(msg.text.includes("20 December 2026"), "and the real deadline is still stated");
 });
 
 test("the invitation tells them they can opt out", () => {
