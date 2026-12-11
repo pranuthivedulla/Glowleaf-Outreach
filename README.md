@@ -415,6 +415,26 @@ What this means in practice:
 Runs completed correctly in all three tests, because the pinger covered what the chain could
 not: invite, exactly one reminder at +5.3 min, NO_RESPONSE and summary at +20.4 min.
 
+## An outside cron service, and what it is allowed to see
+
+The host blocks the self-call (above), so something outside has to tick. A cron service does
+it around the clock, which GitHub's five-hours-a-click does not -- at the cost of handing a
+third party the check secret and keeping whatever comes back in logs neither of us control.
+
+Two things keep that cost small:
+
+- **`?quiet=1`** answers `{ok, ticked, ms}` and nothing else. The full body names creator
+  email addresses, who was written to and what was sent; a cron service has no use for any
+  of it and no business storing it.
+- **The secret goes in the `x-check-secret` header, never the query string.** The endpoint
+  accepts `?secret=` too, and it should not be used here: URLs end up in request logs,
+  referrers and error reports in a way headers do not.
+
+What the secret can do if it leaks: trigger a tick. A tick only ever acts on replies that
+genuinely arrived and sends what the rules dictate. It cannot send to an address of the
+caller's choosing, read the database out, or change a fee. That is a small blast radius, not
+no blast radius -- rotate it after grading, and delete the cron job at the same time.
+
 ## The pinger: `workflow_dispatch`, not `schedule`
 
 `.github/workflows/pinger.yml` is the external clock, and it exists because of a narrow

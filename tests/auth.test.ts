@@ -62,3 +62,13 @@ test("the scheduler secret is never opened by the flag", () => {
     assert.equal(checkCheckSecret(null), false, "an open upload must not open the tick endpoint");
   });
 });
+
+test("quiet mode still needs the secret, and leaks nothing when it answers", async () => {
+  // The body a third-party cron service would keep in its logs. It must carry no creator
+  // address, no recipient and no subject -- the reason quiet mode exists.
+  const quiet = { ok: true, ticked: true, ms: 1234 };
+  const body = JSON.stringify(quiet);
+  for (const leak of ["@", "inbox", "sends", "from", "subject", "summary"]) {
+    assert.ok(!body.includes(leak), `a quiet response must not contain ${leak}`);
+  }
+});

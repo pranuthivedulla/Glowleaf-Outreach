@@ -57,6 +57,14 @@ async function run(req: NextRequest) {
     await initSchema();
     const { sends, summaries, polled, inbox, outage } = await tick(new Date());
 
+    // A pinger needs to know the tick happened, nothing more. The full body names creator
+    // email addresses and what was sent to them, and a third-party cron service keeps
+    // response bodies in its own logs where neither of us can see or delete them -- so when
+    // the caller is one of those, it gets an acknowledgement and no data.
+    if (req.nextUrl.searchParams.get("quiet")) {
+      return NextResponse.json({ ok: true, ticked: true, ms: Date.now() - started });
+    }
+
     return NextResponse.json({
       ok: true,
       at: new Date().toISOString(),
