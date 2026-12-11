@@ -12,6 +12,7 @@ import test from "node:test";
 import { readWorkbook } from "../lib/parse.ts";
 import { applyReply, applyTimers, openInvitation } from "../lib/rules.ts";
 import { lateReplies, simulationSchedule } from "../lib/simulate.ts";
+import { BRIEF_TIMERS } from "../lib/rules.ts";
 import { buildSummary } from "../lib/summary.ts";
 import { newState, type Creator, type InviteState, type Label } from "../lib/types.ts";
 import { validate, type SimulatedReply } from "../lib/validate.ts";
@@ -56,7 +57,7 @@ test("the schedule puts the timer deadlines in order and keeps reply order", () 
     { invite_id: "INV-001", reply_text: "a", at_minutes: 7 },
     { invite_id: "INV-003", reply_text: "c", at_minutes: 90 },
   ];
-  const steps = simulationSchedule(replies);
+  const steps = simulationSchedule(replies, BRIEF_TIMERS);
   const times = steps.map((s) => s.at_minutes);
 
   assert.deepEqual(times, [7, 61, 90, 121, 126]);
@@ -65,7 +66,7 @@ test("the schedule puts the timer deadlines in order and keeps reply order", () 
 });
 
 test("the reminder tick always precedes the NO_RESPONSE tick, so C8 cannot be skipped", () => {
-  const steps = simulationSchedule([]);
+  const steps = simulationSchedule([], BRIEF_TIMERS);
   assert.deepEqual(steps.map((s) => s.at_minutes), [61, 121, 126]);
 });
 
@@ -73,7 +74,7 @@ test("a reply timed past the cutoff is reported as late", () => {
   const late = lateReplies([
     { invite_id: "INV-001", reply_text: "x", at_minutes: 10 },
     { invite_id: "INV-002", reply_text: "y", at_minutes: 130 },
-  ]);
+  ], BRIEF_TIMERS);
   assert.deepEqual(late.map((r) => r.invite_id), ["INV-002"]);
 });
 
@@ -122,7 +123,7 @@ test("the demo roster produces the brief's four statuses", async () => {
     const now = new Date(start.getTime() + minutes * 60_000);
     for (const inv of r.invitations) {
       const c = creators.get(inv.creator_id)!;
-      state.set(inv.invite_id, applyTimers(state.get(inv.invite_id)!, c, now).state);
+      state.set(inv.invite_id, applyTimers(state.get(inv.invite_id)!, c, now, BRIEF_TIMERS).state);
     }
   }
 

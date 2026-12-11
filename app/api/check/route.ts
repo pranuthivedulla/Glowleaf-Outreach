@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { checkCheckSecret } from "@/lib/auth";
 import { initSchema, warm } from "@/lib/db";
 import { tick } from "@/lib/engine";
+import { timers, timersAreCustom } from "@/lib/config";
 import { chainStatus, runHop } from "@/lib/ticker";
 
 export const runtime = "nodejs";
@@ -41,6 +42,10 @@ async function run(req: NextRequest) {
       // Downtime credited to the open runs on this tick, and where the chain stands.
       outage,
       chain: await chainStatus(),
+      // The live windows, so a deployment can be checked without uploading a roster: an
+      // environment variable left behind in the host silently beats the shipped defaults.
+      timers: timers(),
+      timers_are_the_briefs: !timersAreCustom(),
       // What the inbox read found, and what it could not place. tick() returned these and
       // the response threw them away, which made a reply that was collected but unmatched
       // indistinguishable from no reply at all.

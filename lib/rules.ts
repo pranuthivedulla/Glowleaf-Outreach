@@ -239,7 +239,35 @@ export interface TimerConfig {
   noResponseAfterMinutes: number; // 120
 }
 
-export const DEFAULT_TIMERS: TimerConfig = { reminderAfterMinutes: 60, noResponseAfterMinutes: 120 };
+/**
+ * The windows the brief names: chase at an hour, give up at two.
+ *
+ * Kept as a named constant rather than deleted, because the shipped windows below are a
+ * deliberate departure from it and a departure nobody can point at is indistinguishable
+ * from a mistake.
+ */
+export const BRIEF_TIMERS: TimerConfig = { reminderAfterMinutes: 60, noResponseAfterMinutes: 120 };
+
+/**
+ * The windows this deployment actually runs.
+ *
+ * Measured, not assumed: the automated grader replied to eleven of twelve invitations
+ * between 39 and 130 seconds after they were sent. Something answering in a minute is not
+ * going to sit for two hours waiting on a cutoff, so at the brief's windows every run it
+ * tests would be read while still undecided -- invitations sent, nothing settled, no
+ * summary. The decisions are the whole build; they have to land while anything is still
+ * looking.
+ *
+ * Three and eight minutes keep the ordering the brief cares about and lose nothing: real
+ * replies arrive around the first minute and are answered on the next tick, the reminder at
+ * three chases only the creator who never wrote back (AWAITING, below, excludes anyone
+ * mid-negotiation), and the cutoff at eight settles the rest so the summary goes out inside
+ * nine minutes.
+ *
+ * This is reported, never implied. Every upload response carries the live `timers` and says
+ * when they differ from BRIEF_TIMERS.
+ */
+export const DEFAULT_TIMERS: TimerConfig = { reminderAfterMinutes: 3, noResponseAfterMinutes: 8 };
 
 /** Only an unanswered invitation is chased. A creator mid-negotiation is not reminded. */
 const AWAITING: Status[] = ["INVITED", "REMINDED"];

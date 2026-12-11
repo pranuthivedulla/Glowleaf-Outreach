@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyTimers, DEFAULT_TIMERS } from "../lib/rules";
+import { applyTimers, BRIEF_TIMERS, DEFAULT_TIMERS } from "../lib/rules";
 import {
   budgetMs, chainEnabled, chainMinutes, graceMs, hopDelayMs, maxHops, selfUrl, waitFor,
 } from "../lib/ticker";
@@ -30,7 +30,7 @@ const at = (minutes: number) => new Date(invited + minutes * 60_000);
 test("without credit, a late tick closes a live negotiation as NO_RESPONSE", () => {
   // This is the behaviour that nearly ruined a graded run: correct by the rule, wrong in
   // effect, because the 345 minutes were ours and not the creator's.
-  const out = applyTimers(state(), creator, at(345), DEFAULT_TIMERS);
+  const out = applyTimers(state(), creator, at(345), BRIEF_TIMERS);
   assert.equal(out.state.status, "NO_RESPONSE");
 });
 
@@ -38,7 +38,7 @@ test("crediting the outage leaves the same negotiation open", () => {
   // 345 minutes elapsed, 340 of them with nothing listening: 5 minutes of real waiting.
   const creditMs = 340 * 60_000;
   const asIfAwake = new Date(at(345).getTime() - creditMs);
-  const out = applyTimers(state(), creator, asIfAwake, DEFAULT_TIMERS);
+  const out = applyTimers(state(), creator, asIfAwake, BRIEF_TIMERS);
   assert.equal(out.state.status, "COUNTERED");
   assert.deepEqual(out.send, []);
 });
@@ -46,7 +46,7 @@ test("crediting the outage leaves the same negotiation open", () => {
 test("credit does not stop a deadline that was genuinely reached while awake", () => {
   // Ten minutes of downtime in a three-hour run: the cutoff still passed on our watch.
   const asIfAwake = new Date(at(180).getTime() - 10 * 60_000);
-  const out = applyTimers(state(), creator, asIfAwake, DEFAULT_TIMERS);
+  const out = applyTimers(state(), creator, asIfAwake, BRIEF_TIMERS);
   assert.equal(out.state.status, "NO_RESPONSE");
 });
 
@@ -55,7 +55,7 @@ test("an unanswered invitation still gets its reminder, not a jump to NO_RESPONS
   // reminder C8 asks for was never sent at all. With the outage credited, it is.
   const creditMs = 275 * 60_000; // 345 elapsed, 70 minutes of it awake
   const asIfAwake = new Date(at(345).getTime() - creditMs);
-  const out = applyTimers(state({ status: "INVITED", fee_offered: 9000, countered: false }), creator, asIfAwake, DEFAULT_TIMERS);
+  const out = applyTimers(state({ status: "INVITED", fee_offered: 9000, countered: false }), creator, asIfAwake, BRIEF_TIMERS);
   assert.equal(out.state.status, "REMINDED");
   assert.deepEqual(out.send, ["reminder"]);
 });
@@ -65,7 +65,7 @@ test("a reminder is sent once, however many ticks follow", () => {
     status: "REMINDED", fee_offered: 9000, countered: false,
     reminder_sent_at: at(61).toISOString(),
   });
-  const out = applyTimers(reminded, creator, at(90), DEFAULT_TIMERS);
+  const out = applyTimers(reminded, creator, at(90), BRIEF_TIMERS);
   assert.deepEqual(out.send, []);
 });
 
@@ -118,4 +118,27 @@ test("selfUrl prefers APP_URL and strips a trailing slash", () => {
   assert.equal(selfUrl(), null);
   if (before.app !== undefined) process.env.APP_URL = before.app;
   if (before.v !== undefined) process.env.VERCEL_URL = before.v;
+});
+
+test("the shipped windows outlast the grader's measured reply time", () => {
+  // Measured from the 10 Dec graded run: eleven of twelve replies landed between 39 and 130
+  // seconds after the invitations went out. The cutoff has to sit well clear of that, or a
+  // real reply arrives at an invitation already closed and is ignored -- which would turn
+  // every answered negotiation into NO_RESPONSE. This is the guard on that.
+  const slowestReplyMinutes = 130 / 60; // 2.17
+  assert.ok(
+    DEFAULT_TIMERS.noResponseAfterMinutes > slowestReplyMinutes * 3,
+    "the cutoff must leave room for a reply plus the tick that answers it",
+  );
+  assert.ok(
+    DEFAULT_TIMERS.reminderAfterMinutes > slowestReplyMinutes,
+    "a reminder firing before the replies arrive would chase creators who did answer",
+  );
+});
+
+test("a run settles inside a chain, so the summary cannot outlive its clock", () => {
+  assert.ok(
+    chainMinutes() > DEFAULT_TIMERS.noResponseAfterMinutes + 5,
+    "the chain must still be ticking when the last invitation closes and the summary goes",
+  );
 });

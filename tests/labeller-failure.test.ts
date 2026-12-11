@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { labelReply, parseLabelJson } from "../lib/label.ts";
 import {
-  applyReply, dispositionFor, MAX_LABEL_ATTEMPTS, openInvitation, unreadableReply,
+  applyReply, BRIEF_TIMERS, dispositionFor, MAX_LABEL_ATTEMPTS, openInvitation, unreadableReply,
 } from "../lib/rules.ts";
 import { compose } from "../lib/templates.ts";
 import { newState, type Creator, type Invitation, type InviteState } from "../lib/types.ts";
@@ -37,25 +37,25 @@ function invited(): InviteState {
 }
 
 test("a reply the model read is applied, however ambiguous", () => {
-  assert.deepEqual(dispositionFor(false, 1, 10), { kind: "apply" });
-  assert.deepEqual(dispositionFor(false, 9, 300), { kind: "apply" }, "attempts are irrelevant once it reads");
+  assert.deepEqual(dispositionFor(false, 1, 10, BRIEF_TIMERS), { kind: "apply" });
+  assert.deepEqual(dispositionFor(false, 9, 300, BRIEF_TIMERS), { kind: "apply" }, "attempts are irrelevant once it reads");
 });
 
 test("a failed label is deferred, not applied", () => {
-  const d = dispositionFor(true, 1, 10);
+  const d = dispositionFor(true, 1, 10, BRIEF_TIMERS);
   assert.equal(d.kind, "defer");
   assert.match(d.kind === "defer" ? d.reason : "", /retry/);
 });
 
 test("deferring gives up after the attempt limit, and escalates", () => {
-  assert.equal(dispositionFor(true, MAX_LABEL_ATTEMPTS - 1, 10).kind, "defer");
-  const d = dispositionFor(true, MAX_LABEL_ATTEMPTS, 10);
+  assert.equal(dispositionFor(true, MAX_LABEL_ATTEMPTS - 1, 10, BRIEF_TIMERS).kind, "defer");
+  const d = dispositionFor(true, MAX_LABEL_ATTEMPTS, 10, BRIEF_TIMERS);
   assert.equal(d.kind, "escalate");
   assert.match(d.kind === "escalate" ? d.reason : "", /after 3 attempts/);
 });
 
 test("the two-hour cutoff escalates an unreadable reply rather than waiting out the attempts", () => {
-  const d = dispositionFor(true, 1, 121);
+  const d = dispositionFor(true, 1, 121, BRIEF_TIMERS);
   assert.equal(d.kind, "escalate");
   assert.match(d.kind === "escalate" ? d.reason : "", /before the two-hour cutoff/);
 });
@@ -104,7 +104,7 @@ test("an empty reply is a real case, not a labeller failure", async () => {
   const out = await labelReply("   ");
   assert.equal(out.label, "UNCLEAR");
   assert.equal(out.fallback, false, "E8: silence from the creator is theirs, not ours");
-  assert.deepEqual(dispositionFor(out.fallback, 1, 10), { kind: "apply" });
+  assert.deepEqual(dispositionFor(out.fallback, 1, 10, BRIEF_TIMERS), { kind: "apply" });
 });
 
 test("a missing key or junk from the model is a labeller failure", async () => {
@@ -113,7 +113,7 @@ test("a missing key or junk from the model is a labeller failure", async () => {
   try {
     const out = await labelReply("Yes, 12000 works");
     assert.equal(out.fallback, true);
-    assert.equal(dispositionFor(out.fallback, 1, 10).kind, "defer");
+    assert.equal(dispositionFor(out.fallback, 1, 10, BRIEF_TIMERS).kind, "defer");
   } finally {
     if (key !== undefined) process.env.GEMINI_API_KEY = key;
   }

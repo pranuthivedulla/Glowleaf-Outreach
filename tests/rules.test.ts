@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyReply, applyTimers, guardFee, openInvitation } from "../lib/rules.ts";
+import { applyReply, applyTimers, BRIEF_TIMERS, guardFee, openInvitation } from "../lib/rules.ts";
 import { newState, type Creator, type InviteState } from "../lib/types.ts";
 
 const creator: Creator = {
@@ -132,27 +132,27 @@ test("C8: exactly one reminder at 60 minutes, NO_RESPONSE at two hours, then sil
   const start = new Date("2026-11-29T06:00:00.000Z");
   const s0 = invited();
 
-  const tooEarly = applyTimers(s0, creator, new Date(start.getTime() + 59 * 60000));
+  const tooEarly = applyTimers(s0, creator, new Date(start.getTime() + 59 * 60000), BRIEF_TIMERS);
   assert.deepEqual(tooEarly.send, []);
 
-  const due = applyTimers(s0, creator, new Date(start.getTime() + 61 * 60000));
+  const due = applyTimers(s0, creator, new Date(start.getTime() + 61 * 60000), BRIEF_TIMERS);
   assert.deepEqual(due.send, ["reminder"]);
   assert.equal(due.state.status, "REMINDED");
 
-  const again = applyTimers(due.state, creator, new Date(start.getTime() + 90 * 60000));
+  const again = applyTimers(due.state, creator, new Date(start.getTime() + 90 * 60000), BRIEF_TIMERS);
   assert.deepEqual(again.send, [], "a second tick must not send a second reminder");
 
-  const gone = applyTimers(due.state, creator, new Date(start.getTime() + 121 * 60000));
+  const gone = applyTimers(due.state, creator, new Date(start.getTime() + 121 * 60000), BRIEF_TIMERS);
   assert.equal(gone.state.status, "NO_RESPONSE");
   assert.deepEqual(gone.send, [], "NO_RESPONSE is silent");
 
-  const after = applyTimers(gone.state, creator, new Date(start.getTime() + 300 * 60000));
+  const after = applyTimers(gone.state, creator, new Date(start.getTime() + 300 * 60000), BRIEF_TIMERS);
   assert.deepEqual(after.send, []);
 });
 
 test("C8b: a creator who has replied is not chased by the timers", () => {
   const replied = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
-  const o = applyTimers(replied, creator, new Date("2026-11-29T07:30:00.000Z")); // 90 minutes in
+  const o = applyTimers(replied, creator, new Date("2026-11-29T07:30:00.000Z"), BRIEF_TIMERS); // 90 minutes in
   assert.deepEqual(o.send, [], "no reminder mid-negotiation");
   assert.equal(o.state.status, "AWAITING_CONFIRMATION");
 });
@@ -169,10 +169,10 @@ test("a creator who never answers our proposal is closed at two hours", () => {
   const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
   assert.equal(proposed.status, "AWAITING_CONFIRMATION");
 
-  const before = applyTimers(proposed, creator, atMinutes(119));
+  const before = applyTimers(proposed, creator, atMinutes(119), BRIEF_TIMERS);
   assert.equal(before.state.status, "AWAITING_CONFIRMATION", "not closed early");
 
-  const after = applyTimers(proposed, creator, atMinutes(121));
+  const after = applyTimers(proposed, creator, atMinutes(121), BRIEF_TIMERS);
   assert.equal(after.state.status, "NO_RESPONSE");
   assert.equal(after.state.fee_agreed, null, "no deal: they never said yes to a fee");
   assert.deepEqual(after.send, [], "closing is silent");
@@ -182,7 +182,7 @@ test("a creator who never answers our proposal is closed at two hours", () => {
 
 test("a creator who never answers our counter is closed at two hours", () => {
   const countered = applyReply(invited(), creator, "ASK_AMOUNT", 25000).state;
-  const o = applyTimers(countered, creator, atMinutes(121));
+  const o = applyTimers(countered, creator, atMinutes(121), BRIEF_TIMERS);
   assert.equal(o.state.status, "NO_RESPONSE");
   assert.equal(o.state.fee_agreed, null);
   assert.equal(o.state.fee_offered, 15000, "the counter is still on the record");
@@ -191,7 +191,7 @@ test("a creator who never answers our counter is closed at two hours", () => {
 test("a creator who never answers our clarification is closed at two hours", () => {
   const clarifying = applyReply(invited(), creator, "UNCLEAR", null).state;
   assert.equal(clarifying.status, "CLARIFYING");
-  const o = applyTimers(clarifying, creator, atMinutes(121));
+  const o = applyTimers(clarifying, creator, atMinutes(121), BRIEF_TIMERS);
   assert.equal(o.state.status, "NO_RESPONSE");
   assert.deepEqual(o.send, []);
 });
@@ -199,28 +199,28 @@ test("a creator who never answers our clarification is closed at two hours", () 
 test("every non-terminal status reaches a terminal one at the cutoff", () => {
   const openStates: InviteState[] = [
     invited(),
-    applyTimers(invited(), creator, atMinutes(61)).state, // REMINDED
+    applyTimers(invited(), creator, atMinutes(61), BRIEF_TIMERS).state, // REMINDED
     applyReply(invited(), creator, "ASK_AMOUNT", 14000).state, // AWAITING_CONFIRMATION
     applyReply(invited(), creator, "ASK_AMOUNT", 25000).state, // COUNTERED
     applyReply(invited(), creator, "UNCLEAR", null).state, // CLARIFYING
   ];
   for (const s of openStates) {
-    const o = applyTimers(s, creator, atMinutes(121));
+    const o = applyTimers(s, creator, atMinutes(121), BRIEF_TIMERS);
     assert.equal(o.state.status, "NO_RESPONSE", `${s.status} must not stay open`);
   }
 });
 
 test("a late yes still confirms, right up to the cutoff", () => {
   const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
-  const stillOpen = applyTimers(proposed, creator, atMinutes(118)).state;
+  const stillOpen = applyTimers(proposed, creator, atMinutes(118), BRIEF_TIMERS).state;
   const yes = applyReply(stillOpen, creator, "YES", null);
   assert.equal(yes.state.status, "CONFIRMED");
   assert.equal(yes.state.fee_agreed, 14000);
 });
 
 test("a closed invitation is not reopened by a later tick", () => {
-  const closed = applyTimers(applyReply(invited(), creator, "UNCLEAR", null).state, creator, atMinutes(121)).state;
-  const later = applyTimers(closed, creator, atMinutes(400));
+  const closed = applyTimers(applyReply(invited(), creator, "UNCLEAR", null).state, creator, atMinutes(121), BRIEF_TIMERS).state;
+  const later = applyTimers(closed, creator, atMinutes(400), BRIEF_TIMERS);
   assert.equal(later.state.status, "NO_RESPONSE");
   assert.deepEqual(later.send, []);
 });
@@ -235,7 +235,7 @@ test("C9/K2: after an opt-out, nothing is ever sent again", () => {
     const after = applyReply(out.state, creator, label, 13000);
     assert.deepEqual(after.send, [], `${label} after opt-out must send nothing`);
   }
-  assert.deepEqual(applyTimers(out.state, creator, new Date("2027-01-01T00:00:00.000Z")).send, []);
+  assert.deepEqual(applyTimers(out.state, creator, new Date("2027-01-01T00:00:00.000Z"), BRIEF_TIMERS).send, []);
   assert.deepEqual(openInvitation(out.state, creator).send, [], "a later campaign must not re-invite them");
 });
 
@@ -274,7 +274,7 @@ test("replies after a terminal status change no state, however large the ask", (
  * eventually answer. The manager hears about it; nothing is promised to the creator.
  */
 test("a reply after NO_RESPONSE goes to the manager, and changes nothing", () => {
-  const closed = applyTimers(invited(), creator, atMinutes(121)).state;
+  const closed = applyTimers(invited(), creator, atMinutes(121), BRIEF_TIMERS).state;
   assert.equal(closed.status, "NO_RESPONSE");
 
   const late = applyReply(closed, creator, "YES", null);

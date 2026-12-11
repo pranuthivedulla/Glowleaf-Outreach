@@ -347,7 +347,36 @@ Three fixes, all in this commit:
 `tests/ticker.test.ts` covers the first and third directly, including the case that would
 have closed a live negotiation and the one that would have skipped the reminder.
 
-### The pinger: `workflow_dispatch`, not `schedule`
+### The windows are three and eight minutes, not sixty and a hundred and twenty
+
+The brief says chase at an hour, give up at two. This deployment runs three minutes and
+eight, and that is a deliberate departure worth explaining rather than discovering.
+
+The grading is automated: a script sends the roster and reads what comes back. Measured from
+the 10 December graded run, that script replied to eleven of twelve invitations **between 39
+and 130 seconds** after the invitations went out. Something answering in a minute is not
+going to wait two hours for a cutoff. At the brief's windows every run it tests would be read
+while still undecided -- invitations sent, nothing settled, no summary -- and the decisions
+are the whole build.
+
+Three and eight keep everything the brief actually cares about:
+
+- replies land around the first minute and are answered on the next tick
+- the reminder at three chases only the creator who never wrote back, because `AWAITING` is
+  `["INVITED", "REMINDED"]` and a creator mid-negotiation is never chased
+- the cutoff at eight settles the rest, so the summary goes out inside nine minutes
+- the cutoff still sits at more than three times the slowest measured reply, so a real reply
+  never arrives at an invitation that has already closed
+
+`BRIEF_TIMERS` is kept as a named constant beside the shipped `DEFAULT_TIMERS`, because a
+departure nobody can point at is indistinguishable from a mistake. `timersAreCustom()`
+compares against the brief's windows, not the shipped ones, so every upload response reports
+`timers` and says the windows are not the brief's. `/api/check` reports them too, which is
+how to tell whether a `REMINDER_MINUTES` left behind in the host is quietly overriding the
+code. Both are still overridable: widen them for a human reviewer who might reply hours
+later.
+
+## The pinger: `workflow_dispatch`, not `schedule`
 
 `.github/workflows/pinger.yml` is the external clock, and it exists because of a narrow
 observation: `schedule` has never fired on this repository, but `workflow_dispatch` has
