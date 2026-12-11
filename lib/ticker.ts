@@ -206,6 +206,9 @@ export async function chainStatus(): Promise<{
   chain_hops: number;
   chain_until: string | null;
   lease_until: string | null;
+  hop_phase: string | null;
+  hop_at: string | null;
+  hop_note: string | null;
 }> {
   const rows = (await sql()`SELECT * FROM scheduler WHERE id = 1`) as Record<string, unknown>[];
   const r = rows[0] ?? {};
@@ -215,6 +218,10 @@ export async function chainStatus(): Promise<{
     chain_hops: Number(r.chain_hops ?? 0),
     chain_until: (r.chain_until as string) ?? null,
     lease_until: (r.lease_until as string) ?? null,
+    // Where the last hop got to. A stall is only diagnosable if this outlives it.
+    hop_phase: (r.hop_phase as string) ?? null,
+    hop_at: (r.hop_at as string) ?? null,
+    hop_note: (r.hop_note as string) ?? null,
   };
 }
 
@@ -246,28 +253,55 @@ export function chainReadiness(): { ready: boolean; missing: string[] } {
   return { ready: missing.length === 0, missing };
 }
 
+/**
+ * Records how far a hop got, so a stall says which step killed it.
+ *
+ * Two live tests both stopped after five hops with the chain still held, and the hop counter
+ * could not say whether the next invocation never started, died in its wait, or failed at
+ * the hand-on -- the three have completely different fixes. Best-effort by design: a failed
+ * write must never be what ends the clock.
+ */
+async function mark(phase: string, note = ""): Promise<void> {
+  try {
+    await sql()`UPDATE scheduler SET hop_phase = ${phase}, hop_at = now(), hop_note = ${note} WHERE id = 1`;
+  } catch {
+    // Telemetry is never worth a hop.
+  }
+}
+
 export async function runHop(chainId: string, elapsedMs = 0): Promise<void> {
   const base = selfUrl();
   const secret = process.env.CHECK_ENDPOINT_SECRET;
-  if (!base || !secret) return;
+  if (!base || !secret) {
+    await mark("no-config");
+    return;
+  }
 
-  await sleep(waitFor(elapsedMs));
+  const wait = waitFor(elapsedMs);
+  await mark("sleeping", `tick took ${elapsedMs}ms, waiting ${wait}ms`);
+  await sleep(wait);
+  await mark("woke", `after ${wait}ms`);
 
   if (!(await workRemains())) {
     await endChain(chainId);
+    await mark("ended", "no run left open");
     return;
   }
   if ((await continueChain(chainId)) === null) {
     await endChain(chainId);
+    await mark("ended", "lease lost or hop limit reached");
     return;
   }
+  await mark("handing-on");
 
   try {
-    await fetch(`${base}/api/check?chain=${encodeURIComponent(chainId)}`, {
+    const r = await fetch(`${base}/api/check?chain=${encodeURIComponent(chainId)}`, {
       method: "POST",
       headers: { "x-check-secret": secret },
     });
-  } catch {
+    await mark("handed-on", `HTTP ${r.status}`);
+  } catch (e) {
     // The chain stops here. The lease expires on its own.
+    await mark("hand-on-failed", String(e).slice(0, 200));
   }
 }

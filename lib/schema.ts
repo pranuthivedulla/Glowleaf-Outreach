@@ -112,6 +112,13 @@ export const STATEMENTS: string[] = [
   // Milliseconds of scheduler downtime that happened while this run was open, and which
   // therefore do not count against any creator in it.
   `ALTER TABLE runs ADD COLUMN IF NOT EXISTS clock_credit_ms bigint NOT NULL DEFAULT 0`,
+
+  // Hop telemetry. A stalled chain leaves no trace of how far the last hop got, which made
+  // the first two live tests a guessing game: the hop counter says a hop finished, never
+  // which step the one after it died on.
+  `ALTER TABLE scheduler ADD COLUMN IF NOT EXISTS hop_phase text`,
+  `ALTER TABLE scheduler ADD COLUMN IF NOT EXISTS hop_at timestamptz`,
+  `ALTER TABLE scheduler ADD COLUMN IF NOT EXISTS hop_note text`,
 ];
 
 export function statements(): string[] {

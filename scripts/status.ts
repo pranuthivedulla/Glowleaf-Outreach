@@ -115,6 +115,11 @@ async function main() {
     if (sched[0]?.chain_id) {
       console.log(`  a run's own chain is alive: hop ${sched[0].chain_hops}, until ${sched[0].chain_until}`);
     }
+    if (sched[0]?.hop_phase) {
+      const at = new Date(sched[0].hop_at as string);
+      const ago = Math.round((Date.now() - at.getTime()) / 1000);
+      console.log(`  last hop: ${sched[0].hop_phase} ${ago}s ago${sched[0].hop_note ? ` (${sched[0].hop_note})` : ""}`);
+    }
     if (ageSec >= 180) {
       console.log("  Start one: Actions -> outreach pinger -> Run workflow,");
       console.log("  or locally: bash scripts/pinger.sh 180 90");
