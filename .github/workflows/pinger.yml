@@ -2,10 +2,13 @@ name: outreach pinger
 
 # A clock you can actually rely on for a graded window.
 #
-# `check.yml` has a */5 cron on it and that cron has never fired — not once, on a public
-# repo, over ten days. GitHub documents scheduled runs as best effort and on free runners
-# they are routinely dropped entirely. `workflow_dispatch`, on the other hand, has worked
-# every time it has been used.
+# `check.yml` has a */5 cron on it. Measured against the Actions API on 11 Dec 2026, over
+# the 221 hours from 2 Dec: 21 scheduled runs where */5 asks for 2,657. That is 0.8% of
+# them, a median gap of 9.2 hours and a worst gap of 25 hours. (An earlier note here said
+# the cron had never fired at all. It does fire — just nowhere near often enough to be a
+# clock, which is the only conclusion that matters.) GitHub documents scheduled runs as
+# best effort and throttles them hard on free runners. `workflow_dispatch`, on the other
+# hand, has worked every time it has been used.
 #
 # So this is the same call as check.yml, driven by a single long-running job instead of by a
 # schedule: press Run workflow once, and it pings /api/check every 60 seconds for five
