@@ -13,6 +13,11 @@ import sys
 
 def summarise(data: dict) -> str:
     polled = data.get("polled") or 0
+    # Messages the tick actually considered. `polled` counts everything the inbox query
+    # fetched, including mail already recorded and skipped -- so it stays at 12 forever once
+    # a dozen old replies are in the window, and reporting it would print a line on every
+    # tick and bury the ones that matter.
+    considered = data.get("inbox") or []
     sends = data.get("sends") or []
     summaries = data.get("summaries_sent") or []
     outage = data.get("outage") or {}
@@ -21,8 +26,8 @@ def summarise(data: dict) -> str:
     parts = []
     if credited > 0:
         parts.append(f"credited {credited}m of downtime to {outage.get('runs', 0)} run(s)")
-    if polled:
-        parts.append(f"polled {polled}")
+    if considered:
+        parts.append(f"{len(considered)} new of {polled} fetched")
     if sends:
         detail = " ".join(
             f"{s.get('invite_id', '?')}:{s.get('type', '?')}" for s in sends if isinstance(s, dict)

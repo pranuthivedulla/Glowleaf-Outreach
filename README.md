@@ -367,6 +367,11 @@ is deliberately incapable of failing the loop — unreadable JSON prints nothing
 It is Python rather than `jq` for one reason: `jq` is not installed locally, so that line
 could not have been tested here before the graded run depended on it.
 
+`scripts/pinger.sh` is the same loop run from a laptop, reading the secret from `.env`:
+`bash scripts/pinger.sh 180 90`. It is the weakest of the clocks — it dies when the machine
+sleeps — but it needs no browser and no repository secrets, which matters when the Actions
+button is not reachable.
+
 For genuinely unattended operation beyond a five-hour window, an external pinger service
 (cron-job.org, UptimeRobot) hitting the same URL with the same header is still the answer.
 The three layers — chain, dispatched pinger, external service — fail independently.
