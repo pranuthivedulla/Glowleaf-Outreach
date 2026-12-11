@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyTimers, BRIEF_TIMERS, DEFAULT_TIMERS } from "../lib/rules";
 import {
-  budgetMs, chainEnabled, chainMinutes, graceMs, hopDelayMs, maxHops, selfUrl, waitFor,
+  budgetMs, chainEnabled, chainMinutes, chainReadiness, graceMs, hopDelayMs, maxHops, selfUrl,
+  waitFor,
 } from "../lib/ticker";
 import type { Creator, InviteState } from "../lib/types";
 
@@ -141,4 +142,30 @@ test("a run settles inside a chain, so the summary cannot outlive its clock", ()
     chainMinutes() > DEFAULT_TIMERS.noResponseAfterMinutes + 5,
     "the chain must still be ticking when the last invitation closes and the summary goes",
   );
+});
+
+test("chain readiness names the missing piece instead of failing silently", () => {
+  const saved = { app: process.env.APP_URL, vp: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    v: process.env.VERCEL_URL, s: process.env.CHECK_ENDPOINT_SECRET, c: process.env.CHAIN_TICKS };
+  try {
+    delete process.env.APP_URL; delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    delete process.env.VERCEL_URL; delete process.env.CHECK_ENDPOINT_SECRET;
+    delete process.env.CHAIN_TICKS;
+    let r = chainReadiness();
+    assert.equal(r.ready, false);
+    assert.equal(r.missing.length, 2, "both the address and the secret are reported, not just the first");
+
+    process.env.APP_URL = "https://example.test";
+    process.env.CHECK_ENDPOINT_SECRET = "x";
+    assert.deepEqual(chainReadiness(), { ready: true, missing: [] });
+
+    process.env.CHAIN_TICKS = "false";
+    r = chainReadiness();
+    assert.equal(r.ready, false, "a chain switched off is not ready, however well configured");
+  } finally {
+    for (const [k, v] of [["APP_URL", saved.app], ["VERCEL_PROJECT_PRODUCTION_URL", saved.vp],
+      ["VERCEL_URL", saved.v], ["CHECK_ENDPOINT_SECRET", saved.s], ["CHAIN_TICKS", saved.c]] as const) {
+      if (v === undefined) delete process.env[k as string]; else process.env[k as string] = v;
+    }
+  }
 });

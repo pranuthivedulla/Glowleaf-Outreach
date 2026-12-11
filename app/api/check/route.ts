@@ -3,7 +3,7 @@ import { checkCheckSecret } from "@/lib/auth";
 import { initSchema, warm } from "@/lib/db";
 import { tick } from "@/lib/engine";
 import { timers, timersAreCustom } from "@/lib/config";
-import { chainStatus, runHop } from "@/lib/ticker";
+import { chainReadiness, chainStatus, runHop } from "@/lib/ticker";
 
 export const runtime = "nodejs";
 // Covers the tick, and then the hop: the continuation waits out CHAIN_HOP_SECONDS inside
@@ -44,6 +44,9 @@ async function run(req: NextRequest) {
       chain: await chainStatus(),
       // The live windows, so a deployment can be checked without uploading a roster: an
       // environment variable left behind in the host silently beats the shipped defaults.
+      // Could a run tick itself with nothing else running? The answer a 2am upload
+      // depends on, answerable without uploading anything.
+      chain_ready: chainReadiness(),
       timers: timers(),
       timers_are_the_briefs: !timersAreCustom(),
       // What the inbox read found, and what it could not place. tick() returned these and

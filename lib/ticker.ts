@@ -229,6 +229,23 @@ export function sleep(ms: number): Promise<void> {
  * only this continuation is still running. A failure here ends the chain and nothing else:
  * the lease expires and the next upload or external tick starts over.
  */
+/**
+ * Whether a run could tick itself, and if not, which piece is missing.
+ *
+ * `runHop` returns at once when it has no address to call or no secret to call with, and a
+ * chain that never starts looks exactly like a chain that finished. This is the whole point
+ * of the self-ticking clock -- a run uploaded at two in the morning keeps itself going with
+ * nobody watching -- so "is it actually armed?" has to be answerable without uploading a
+ * roster and waiting to see.
+ */
+export function chainReadiness(): { ready: boolean; missing: string[] } {
+  const missing: string[] = [];
+  if (!selfUrl()) missing.push("APP_URL or VERCEL_PROJECT_PRODUCTION_URL");
+  if (!process.env.CHECK_ENDPOINT_SECRET) missing.push("CHECK_ENDPOINT_SECRET");
+  if (!chainEnabled()) missing.push("CHAIN_TICKS is set to false");
+  return { ready: missing.length === 0, missing };
+}
+
 export async function runHop(chainId: string, elapsedMs = 0): Promise<void> {
   const base = selfUrl();
   const secret = process.env.CHECK_ENDPOINT_SECRET;
