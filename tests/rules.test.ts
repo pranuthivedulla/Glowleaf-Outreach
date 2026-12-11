@@ -350,6 +350,20 @@ test("only a whole, bare agreement to a fee on the table is upgraded", () => {
   for (const said of ["yes but only one reel", "Yes. Tell me more", "thanks", "ok?", "theek hai nahi", "not ok", ""]) {
     assert.equal(labelInContext(proposed, said, "UNCLEAR"), "UNCLEAR", said);
   }
-  assert.equal(labelInContext(invited(), "yes", "UNCLEAR"), "UNCLEAR", "an invitation is not a proposal");
   assert.equal(labelInContext(proposed, "yes", "CONDITIONS"), "CONDITIONS", "only UNCLEAR is revisited");
+});
+
+test("a plain yes confirms a first invitation at the standard fee, signature and all", () => {
+  for (const said of ["yes", "Yes!", "yes\nPranuthi Vedulla", "Hi,\nYes please.\n\nRegards,\nAnanya Rao"]) {
+    assert.equal(labelInContext(invited(), said, "UNCLEAR"), "YES", said);
+  }
+  const o = applyReply(invited(), creator, labelInContext(invited(), "yes", "UNCLEAR"), null);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 12000);
+});
+
+test("a signature is ignored, but a second thought is not", () => {
+  for (const said of ["ok", "sure", "haan", "yes\nbut only one reel", "yes\nTell me more", "Yes. Tell me more\nAnanya Rao", "yes\nWhat is the fee?"]) {
+    assert.equal(labelInContext(invited(), said, "UNCLEAR"), "UNCLEAR", said);
+  }
 });

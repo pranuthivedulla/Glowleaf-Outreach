@@ -190,15 +190,34 @@ const AGREE =
 // Courtesy may follow an agreement but is not one on its own.
 const BARE_YES = new RegExp(`^(?:${AGREE})(?:[\\s,.!]+(?:${AGREE}|please|thanks|thank you|ji))*[\\s,.!]*$`, "i");
 
+// To a first invitation only an actual yes counts: "ok", "sure" and "haan" stay unclear.
+const PLAIN_YES = new RegExp(`^(?:yes|yeah|yep|yup)(?:[\\s,.!]+(?:${AGREE}|please|thanks|thank you|ji))*[\\s,.!]*$`, "i");
+
+const GREETING = /^(?:hi|hello|hey|dear)\b[^?]{0,30}$/i;
+const SIGN_OFF = /^(?:--|(?:warm |best |kind )?regards,?|best,?|thanks,?|thank you,?|cheers,?)$/i;
+// A name on its own line: every word capitalised. "But only one reel" does not pass.
+const NAME_LINE = /^[A-Z][A-Za-z'.-]*(?: [A-Z][A-Za-z'.-]*){0,3}$/;
+
+/** The reply's only sentence, if all that surrounds it is a greeting and a signature. */
+function soleLine(written: string): string {
+  const lines = written.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length > 1 && GREETING.test(lines[0])) lines.shift();
+  const [first = "", ...rest] = lines;
+  const signature =
+    rest.length <= 4 && rest.every((l) => SIGN_OFF.test(l) || (NAME_LINE.test(l) && !/^(?:No|Not|But)\b/.test(l)));
+  return signature ? first : "";
+}
+
 /**
- * A bare "yes" or "ok" to an invitation agrees to nothing in particular, so the labeller calls
- * it UNCLEAR. The same word answering "shall we confirm Rs 9,500?" is an acceptance of that
- * fee, and the labeller cannot know the difference: it is never told what we last sent.
+ * The labeller calls a bare "yes" UNCLEAR: it is never told what we last sent. Code knows.
+ * Every message we send asks about a particular fee, so a plain yes accepts that fee. After a
+ * proposal or counter, looser agreement ("ok", "that works") accepts it too.
  * Found live on 11 Dec 2026, when a "yes" to a proposal closed the creator as DECLINED.
  */
 export function labelInContext(state: InviteState, written: string, label: Label): Label {
+  if (label !== "UNCLEAR") return label;
   const asked = state.status === "AWAITING_CONFIRMATION" || state.status === "COUNTERED";
-  return asked && label === "UNCLEAR" && BARE_YES.test(written.trim()) ? "YES" : label;
+  return (asked ? BARE_YES : PLAIN_YES).test(soleLine(written)) ? "YES" : label;
 }
 
 /**
