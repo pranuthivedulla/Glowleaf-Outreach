@@ -95,6 +95,31 @@ async function main() {
   const today = await sql`SELECT * FROM sends_today`;
   console.log(`\nPending (unlabelled) replies: ${pending[0].n}`);
   console.log(`Emails sent today: ${today[0].n}`);
+
+  /*
+   * Is a clock running?
+   *
+   * This is the question that cost a graded run. The answer is not in any log -- an idle
+   * tick is deliberately silent, so a pinger that is working looks exactly like one that
+   * died -- but every tick stamps scheduler.last_tick_at, whichever of the three clocks
+   * made it. Age since that stamp is the only honest liveness signal.
+   */
+  const sched = (await sql`SELECT * FROM scheduler WHERE id = 1`) as Record<string, unknown>[];
+  const last = sched[0]?.last_tick_at ? new Date(sched[0].last_tick_at as string) : null;
+  if (!last) {
+    console.log("\nCLOCK: has never ticked. Nothing will be chased, closed or summarised.");
+  } else {
+    const ageSec = Math.round((Date.now() - last.getTime()) / 1000);
+    const verdict = ageSec < 180 ? "ticking" : ageSec < 900 ? "LATE" : "NOT RUNNING";
+    console.log(`\nCLOCK: ${verdict} - last tick ${ageSec}s ago (${last.toISOString()})`);
+    if (sched[0]?.chain_id) {
+      console.log(`  a run's own chain is alive: hop ${sched[0].chain_hops}, until ${sched[0].chain_until}`);
+    }
+    if (ageSec >= 180) {
+      console.log("  Start one: Actions -> outreach pinger -> Run workflow,");
+      console.log("  or locally: bash scripts/pinger.sh 180 90");
+    }
+  }
 }
 
 main().catch((e) => {
