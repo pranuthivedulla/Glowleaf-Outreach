@@ -20,11 +20,25 @@ export async function warm(): Promise<void> {
   await sql()`SELECT 1`;
 }
 
+let schemaReady = false;
+
+/**
+ * Creates the schema if it is not there. Idempotent, and skipped once per process.
+ *
+ * The Neon HTTP driver takes one statement per call, so this is one round trip per
+ * statement — measured at 15 to 19 seconds for the whole set, on every single request that
+ * called it. Against a 60-second budget that is a third of a tick gone before any work
+ * starts, and a tick that has twelve invitations to chase needs that time.
+ *
+ * A warm instance therefore does it once. A deploy or a cold start makes a new instance and
+ * runs it again, which is exactly when a schema change needs applying anyway.
+ */
 export async function initSchema(): Promise<void> {
-  // The Neon HTTP driver takes one statement per call.
+  if (schemaReady) return;
   for (const stmt of statements()) {
     await sql().query(stmt);
   }
+  schemaReady = true;
 }
 
 export interface InvitationRow extends InviteState {
