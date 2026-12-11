@@ -29,8 +29,10 @@ async function run(req: NextRequest) {
 
     // Keep the chain going, after the response has gone out. Only a hop that presents the
     // live chain id continues it, so an external pinger never starts one by accident.
+    // The hop waits inside this same invocation, so it is told how much of the budget the
+    // tick has already spent.
     const chain = req.nextUrl.searchParams.get("chain");
-    if (chain) after(() => runHop(chain));
+    if (chain) after(() => runHop(chain, Date.now() - started));
 
     return NextResponse.json({
       ok: true,

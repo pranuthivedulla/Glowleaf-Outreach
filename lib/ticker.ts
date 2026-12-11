@@ -50,6 +50,33 @@ function leaseMs(): number {
   return hopDelayMs() * 4 + 60_000;
 }
 
+/** The invocation budget the hop has to live inside: route `maxDuration`, in milliseconds. */
+export function budgetMs(): number {
+  return num("CHAIN_BUDGET_SECONDS", 60) * 1000;
+}
+
+/** Time kept back for the outbound fetch that hands on to the next hop. */
+const HANDOFF_MARGIN_MS = 6_000;
+
+/**
+ * How long this hop may wait before handing on.
+ *
+ * The wait happens inside the same invocation as the tick that preceded it, so the two
+ * together have to fit in `maxDuration` — and a tick is not cheap: a real one against a
+ * twelve-message inbox measured 19.8 seconds. A flat 45-second wait on top of that is 65
+ * seconds against a 60-second budget, so the function is killed before it can hand on and
+ * the chain dies on its first hop, silently, which is the one failure mode this whole file
+ * exists to prevent.
+ *
+ * So the wait is whatever is left of the budget, never more than the configured delay. A
+ * slow tick shortens the wait rather than ending the chain; the cadence degrades and the
+ * clock keeps running.
+ */
+export function waitFor(elapsedMs: number): number {
+  const left = budgetMs() - elapsedMs - HANDOFF_MARGIN_MS;
+  return Math.max(1_000, Math.min(hopDelayMs(), left));
+}
+
 export function chainEnabled(): boolean {
   return (process.env.CHAIN_TICKS ?? "true").trim().toLowerCase() !== "false";
 }
@@ -202,12 +229,12 @@ export function sleep(ms: number): Promise<void> {
  * only this continuation is still running. A failure here ends the chain and nothing else:
  * the lease expires and the next upload or external tick starts over.
  */
-export async function runHop(chainId: string): Promise<void> {
+export async function runHop(chainId: string, elapsedMs = 0): Promise<void> {
   const base = selfUrl();
   const secret = process.env.CHECK_ENDPOINT_SECRET;
   if (!base || !secret) return;
 
-  await sleep(hopDelayMs());
+  await sleep(waitFor(elapsedMs));
 
   if (!(await workRemains())) {
     await endChain(chainId);

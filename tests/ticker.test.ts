@@ -5,7 +5,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyTimers, DEFAULT_TIMERS } from "../lib/rules";
-import { chainEnabled, chainMinutes, graceMs, hopDelayMs, maxHops, selfUrl } from "../lib/ticker";
+import {
+  budgetMs, chainEnabled, chainMinutes, graceMs, hopDelayMs, maxHops, selfUrl, waitFor,
+} from "../lib/ticker";
 import type { Creator, InviteState } from "../lib/types";
 
 const creator: Creator = {
@@ -74,6 +76,27 @@ test("the chain's own bounds are finite and sane", () => {
   assert.ok(maxHops() > 0 && Number.isFinite(maxHops()));
   assert.ok(chainMinutes() >= DEFAULT_TIMERS.noResponseAfterMinutes,
     "a chain must outlive the cutoff it exists to reach");
+});
+
+test("a hop never waits past the invocation budget", () => {
+  // The case that caught this: a live tick against a twelve-message inbox took 19.8s. A
+  // flat 45s wait after it is 65s against a 60s maxDuration, so the function is killed
+  // before handing on and the chain dies on hop one.
+  const spent = 19_835;
+  const wait = waitFor(spent);
+  assert.ok(spent + wait + 6_000 <= budgetMs(),
+    `tick ${spent}ms + wait ${wait}ms must leave room to hand on inside ${budgetMs()}ms`);
+  assert.ok(wait > 0);
+});
+
+test("a fast tick still waits the configured delay, not longer", () => {
+  assert.equal(waitFor(1_000), hopDelayMs());
+});
+
+test("a tick that eats the whole budget still hands on instead of giving up", () => {
+  const wait = waitFor(budgetMs() + 10_000);
+  assert.ok(wait >= 1_000, "the chain must continue even when the tick overran");
+  assert.ok(wait <= hopDelayMs());
 });
 
 test("CHAIN_TICKS=false turns the chain off", () => {

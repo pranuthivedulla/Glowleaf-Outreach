@@ -14,6 +14,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  const startedAtMs = Date.now();
   let form: FormData;
   try {
     form = await req.formData();
@@ -122,8 +123,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // After the response: the first hop waits, ticks, and triggers the next one.
-  if (chain) after(() => runHop(chain!));
+  // After the response: the first hop waits, then triggers the first tick. An upload can
+  // itself take most of a minute, so the hop is told what is left of the budget.
+  if (chain) after(() => runHop(chain!, Date.now() - startedAtMs));
 
   return NextResponse.json({
     ok: true,
