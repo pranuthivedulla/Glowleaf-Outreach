@@ -1,0 +1,98 @@
+/**
+ * The clock. These cover the two things that went wrong on 11 Dec 2026: a run that nothing
+ * ticked, and the cutoff that would have punished the creators for it.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applyTimers, DEFAULT_TIMERS } from "../lib/rules";
+import { chainEnabled, chainMinutes, graceMs, hopDelayMs, maxHops, selfUrl } from "../lib/ticker";
+import type { Creator, InviteState } from "../lib/types";
+
+const creator: Creator = {
+  creator_id: "C1", name: "A", email: "a@example.com", niche: "skincare",
+  standard_fee: 9000, max_fee: 11000,
+};
+
+function state(over: Partial<InviteState> = {}): InviteState {
+  return {
+    status: "COUNTERED", fee_offered: 11000, fee_agreed: null, countered: true,
+    clarify_count: 0, opted_out: false, reminder_sent_at: null,
+    invited_at: "2026-12-11T00:00:00.000Z",
+    ...over,
+  };
+}
+
+const invited = new Date("2026-12-11T00:00:00.000Z").getTime();
+const at = (minutes: number) => new Date(invited + minutes * 60_000);
+
+test("without credit, a late tick closes a live negotiation as NO_RESPONSE", () => {
+  // This is the behaviour that nearly ruined a graded run: correct by the rule, wrong in
+  // effect, because the 345 minutes were ours and not the creator's.
+  const out = applyTimers(state(), creator, at(345), DEFAULT_TIMERS);
+  assert.equal(out.state.status, "NO_RESPONSE");
+});
+
+test("crediting the outage leaves the same negotiation open", () => {
+  // 345 minutes elapsed, 340 of them with nothing listening: 5 minutes of real waiting.
+  const creditMs = 340 * 60_000;
+  const asIfAwake = new Date(at(345).getTime() - creditMs);
+  const out = applyTimers(state(), creator, asIfAwake, DEFAULT_TIMERS);
+  assert.equal(out.state.status, "COUNTERED");
+  assert.deepEqual(out.send, []);
+});
+
+test("credit does not stop a deadline that was genuinely reached while awake", () => {
+  // Ten minutes of downtime in a three-hour run: the cutoff still passed on our watch.
+  const asIfAwake = new Date(at(180).getTime() - 10 * 60_000);
+  const out = applyTimers(state(), creator, asIfAwake, DEFAULT_TIMERS);
+  assert.equal(out.state.status, "NO_RESPONSE");
+});
+
+test("an unanswered invitation still gets its reminder, not a jump to NO_RESPONSE", () => {
+  // The other half of the 11 Dec damage: at 345 minutes the cutoff fired first and the
+  // reminder C8 asks for was never sent at all. With the outage credited, it is.
+  const creditMs = 275 * 60_000; // 345 elapsed, 70 minutes of it awake
+  const asIfAwake = new Date(at(345).getTime() - creditMs);
+  const out = applyTimers(state({ status: "INVITED", fee_offered: 9000, countered: false }), creator, asIfAwake, DEFAULT_TIMERS);
+  assert.equal(out.state.status, "REMINDED");
+  assert.deepEqual(out.send, ["reminder"]);
+});
+
+test("a reminder is sent once, however many ticks follow", () => {
+  const reminded = state({
+    status: "REMINDED", fee_offered: 9000, countered: false,
+    reminder_sent_at: at(61).toISOString(),
+  });
+  const out = applyTimers(reminded, creator, at(90), DEFAULT_TIMERS);
+  assert.deepEqual(out.send, []);
+});
+
+test("the chain's own bounds are finite and sane", () => {
+  assert.equal(chainEnabled(), true);
+  assert.ok(graceMs() > 0);
+  assert.ok(hopDelayMs() > 0 && hopDelayMs() < 60_000, "a hop must fit inside maxDuration");
+  assert.ok(maxHops() > 0 && Number.isFinite(maxHops()));
+  assert.ok(chainMinutes() >= DEFAULT_TIMERS.noResponseAfterMinutes,
+    "a chain must outlive the cutoff it exists to reach");
+});
+
+test("CHAIN_TICKS=false turns the chain off", () => {
+  const before = process.env.CHAIN_TICKS;
+  process.env.CHAIN_TICKS = "false";
+  assert.equal(chainEnabled(), false);
+  if (before === undefined) delete process.env.CHAIN_TICKS;
+  else process.env.CHAIN_TICKS = before;
+});
+
+test("selfUrl prefers APP_URL and strips a trailing slash", () => {
+  const before = { app: process.env.APP_URL, v: process.env.VERCEL_URL };
+  process.env.APP_URL = "https://example.vercel.app/";
+  assert.equal(selfUrl(), "https://example.vercel.app");
+  delete process.env.APP_URL;
+  process.env.VERCEL_URL = "fallback.vercel.app";
+  assert.equal(selfUrl(), "https://fallback.vercel.app");
+  delete process.env.VERCEL_URL;
+  assert.equal(selfUrl(), null);
+  if (before.app !== undefined) process.env.APP_URL = before.app;
+  if (before.v !== undefined) process.env.VERCEL_URL = before.v;
+});

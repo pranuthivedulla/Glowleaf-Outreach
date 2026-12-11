@@ -85,6 +85,33 @@ export const STATEMENTS: string[] = [
 
   `CREATE OR REPLACE VIEW sends_today AS
      SELECT count(*)::int AS n FROM emails_sent WHERE sent_at >= date_trunc('day', now())`,
+
+  /*
+   * One row, holding everything about the clock itself.
+   *
+   * last_tick_at is how the system knows whether it was listening. A run whose invitations
+   * sat for six hours because nothing called /api/check must not then be told that nobody
+   * replied: the creators did reply, into an inbox no one was reading. The gap since the
+   * last tick is credited back to every open run (see runs.clock_credit_ms), so a deadline
+   * is measured in time the system was actually awake.
+   *
+   * The chain_* columns are a lease. One self-sustaining chain of ticks may be alive at a
+   * time; a second upload finds the lease held and does not start a competing chain.
+   */
+  `CREATE TABLE IF NOT EXISTS scheduler (
+     id           int PRIMARY KEY,
+     last_tick_at timestamptz,
+     chain_id     text,
+     chain_hops   integer NOT NULL DEFAULT 0,
+     chain_until  timestamptz,
+     lease_until  timestamptz,
+     CHECK (id = 1)
+   )`,
+  `INSERT INTO scheduler (id) VALUES (1) ON CONFLICT DO NOTHING`,
+
+  // Milliseconds of scheduler downtime that happened while this run was open, and which
+  // therefore do not count against any creator in it.
+  `ALTER TABLE runs ADD COLUMN IF NOT EXISTS clock_credit_ms bigint NOT NULL DEFAULT 0`,
 ];
 
 export function statements(): string[] {

@@ -1,13 +1,18 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { checkCheckSecret } from "@/lib/auth";
 import { initSchema, warm } from "@/lib/db";
 import { tick } from "@/lib/engine";
+import { chainStatus, runHop } from "@/lib/ticker";
 
 export const runtime = "nodejs";
+// Covers the tick, and then the hop: the continuation waits out CHAIN_HOP_SECONDS inside
+// this same invocation before handing on, so the budget has to hold both.
 export const maxDuration = 60;
 
 /**
- * The scheduler tick. GitHub Actions calls this every 5 minutes with the shared secret.
+ * The scheduler tick. An external pinger calls this with the shared secret; an upload also
+ * starts a chain that calls it repeatedly on its own.
+ *
  * It is safe to run twice at once: every send is claimed in the database before it is made (E11).
  */
 async function run(req: NextRequest) {
@@ -20,11 +25,20 @@ async function run(req: NextRequest) {
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
-    const { sends, summaries, polled, inbox } = await tick(new Date());
+    const { sends, summaries, polled, inbox, outage } = await tick(new Date());
+
+    // Keep the chain going, after the response has gone out. Only a hop that presents the
+    // live chain id continues it, so an external pinger never starts one by accident.
+    const chain = req.nextUrl.searchParams.get("chain");
+    if (chain) after(() => runHop(chain));
+
     return NextResponse.json({
       ok: true,
       at: new Date().toISOString(),
       ms: Date.now() - started,
+      // Downtime credited to the open runs on this tick, and where the chain stands.
+      outage,
+      chain: await chainStatus(),
       // What the inbox read found, and what it could not place. tick() returned these and
       // the response threw them away, which made a reply that was collected but unmatched
       // indistinguishable from no reply at all.

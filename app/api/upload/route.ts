@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { randomUUID } from "node:crypto";
+import { runHop, startChain } from "@/lib/ticker";
 import { timers, timersAreCustom } from "@/lib/config";
 import { existingInvites, initSchema, warm } from "@/lib/db";
 import { composeValidationError } from "@/lib/templates";
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
   const campaign = result.invitations[0]?.campaign ?? "Campaign";
 
   let sends, summary, simulation;
+  let chain: string | null = null;
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
@@ -98,6 +100,19 @@ export async function POST(req: NextRequest) {
     }
 
     summary = await summaryFor(runId);
+
+    /*
+     * Start the clock for this campaign, and do not rely on anybody else to.
+     *
+     * The invitations have gone out; from here the run needs a tick every minute or so to
+     * see replies, chase silence at 60 minutes and close at two hours. Nothing guaranteed
+     * that: Vercel's Hobby cron runs once a day and GitHub's `schedule` has never fired, so
+     * a graded run on 11 Dec sat untouched for six hours with its replies unread.
+     *
+     * The chain keeps itself alive for CHAIN_MINUTES. It still dies with its process, so an
+     * external pinger remains the real answer — this is the floor beneath it.
+     */
+    chain = await startChain();
   } catch (e) {
     // The roster was fine; the service behind it was not. Say which, and do not pretend
     // anything was sent.
@@ -107,10 +122,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // After the response: the first hop waits, ticks, and triggers the next one.
+  if (chain) after(() => runHop(chain!));
+
   return NextResponse.json({
     ok: true,
     run_id: runId,
     campaign,
+    // Whether this run has a clock of its own, or is waiting on an external pinger.
+    self_ticking: Boolean(chain),
     invitations: result.invitations.length,
     creators: result.creators.length,
     // Reported rather than assumed: the page used to state 60 and 120 as fixed text, so a

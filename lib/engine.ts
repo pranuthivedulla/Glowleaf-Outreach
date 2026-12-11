@@ -13,6 +13,7 @@ import {
   applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
 } from "./rules";
 import { timers } from "./config";
+import { clockCredits, recordTick, type Outage } from "./ticker";
 import { addressOf, inviteIdFromSubject } from "./webhook";
 import { stripQuoted } from "./replytext";
 import { lateReplies, simulationSchedule } from "./simulate";
@@ -238,6 +239,29 @@ export async function pollInbox(): Promise<{ polled: number; replies: PolledRepl
       continue;
     }
 
+    /*
+     * A message that arrived before the invitation was sent cannot be an answer to it.
+     *
+     * Invite IDs get reused — a grader re-running the same roster is the obvious case — and
+     * the inbox query looks two days back, so yesterday's "yes, 12000 works" is still
+     * sitting there when a fresh INV-001 goes out. Matching on the subject alone would
+     * apply it to the new invitation and confirm a deal nobody agreed to this time.
+     *
+     * It is recorded rather than skipped, so the same message is not reconsidered on every
+     * tick, and so the trail shows that it was seen and set aside.
+     */
+    const target = await getInvitation(inviteId);
+    if (target?.invited_at && m.receivedAt.getTime() < new Date(target.invited_at).getTime()) {
+      const note = `arrived ${m.receivedAt.toISOString()}, before ${inviteId} was sent; not an answer to it`;
+      await sql()`
+        INSERT INTO replies (invite_id, raw_body, decision, provider_id, message_id)
+        VALUES (${inviteId}, ${m.body}, ${`ignored: ${note}`}, ${m.id}, ${m.messageId})
+        ON CONFLICT DO NOTHING
+      `;
+      out.push({ message_id: m.id, invite_id: inviteId, from: m.from, matched_by: matchedBy, note });
+      continue;
+    }
+
     const res = await handleReply(inviteId, m.body, m.id, false, m.messageId);
     sends.push(...res.sends);
     out.push({ message_id: m.id, invite_id: inviteId, from: m.from, matched_by: matchedBy, note: res.note });
@@ -318,9 +342,24 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
  * before the cutoff gets a chance to close its invitation.
  */
 export async function tick(now = new Date()): Promise<{
-  sends: SendLog[]; summaries: string[]; polled?: number; inbox?: PolledReply[];
+  sends: SendLog[]; summaries: string[]; polled?: number; inbox?: PolledReply[]; outage?: Outage;
 }> {
-  // New mail first: a reply that arrived in the last five minutes must be acted on before
+  /*
+   * Before anything else, work out whether the system was awake.
+   *
+   * A deadline is a promise about our own attention, so it can only be measured in time we
+   * were actually paying it. On 11 Dec 2026 a graded run sat for six and a half hours with
+   * eleven replies unread, because nothing was calling this function; had a tick then run,
+   * the cutoff would have closed every one of those negotiations as NO_RESPONSE seconds
+   * after answering them, and the summary would have told the manager that creators who
+   * had replied within minutes never replied at all.
+   *
+   * recordTick credits that gap to every open run, and the timer loop below subtracts it.
+   * No stored timestamp is rewritten: invited_at stays true, and the comparison moves.
+   */
+  const outage = await recordTick(now);
+
+  // New mail next: a reply that arrived in the last five minutes must be acted on before
   // the cutoff gets a chance to close the invitation it answers.
   let polled = 0;
   let inbox: PolledReply[] = [];
@@ -337,10 +376,14 @@ export async function tick(now = new Date()): Promise<{
 
   sends.push(...(await processPendingReplies(now)));
 
+  const credits = await clockCredits();
   for (const row of await openInvitations()) {
     const creator = (await getCreator(row.creator_id)) as (Creator & { opted_out?: boolean }) | null;
     if (!creator) continue;
-    const outcome = applyTimers(stateOf(row), creator, now, timers());
+    // Downtime this run lived through is not time the creator kept us waiting.
+    const credit = credits.get(row.run_id) ?? 0;
+    const asIfAwake = credit > 0 ? new Date(now.getTime() - credit) : now;
+    const outcome = applyTimers(stateOf(row), creator, asIfAwake, timers());
     if (outcome.send.length === 0 && outcome.state.status === row.status) continue;
     await saveState(row.invite_id, outcome.state);
     sends.push(...(await dispatch(row, creator, outcome)));
@@ -352,7 +395,7 @@ export async function tick(now = new Date()): Promise<{
     const out = await maybeSendSummary(r.run_id);
     if (out) summaries.push(r.run_id);
   }
-  return { sends, summaries, polled, inbox };
+  return { sends, summaries, polled, inbox, outage };
 }
 
 /**
