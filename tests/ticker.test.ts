@@ -169,3 +169,20 @@ test("chain readiness names the missing piece instead of failing silently", () =
     }
   }
 });
+
+test("a hop's own budget is not spent waiting on the next one", () => {
+  // The live failure: the hop ticked, waited, then sat in fetch for the callee's whole tick.
+  // 11s + 43s + 11s against 60s, which held for five hops and broke on the one that sent a
+  // reminder -- a heavier tick at the far end killed the caller. A hop now answers first, so
+  // the only thing its budget has to cover is its own tick and its own wait.
+  const ownTick = 11_000;
+  const wait = waitFor(ownTick);
+  const handoff = 500; // an immediate answer, not another tick
+  assert.ok(ownTick + wait + handoff < budgetMs(),
+    "a hop must finish its own work and hand on inside one invocation");
+
+  // The shape that used to break: waiting out a second tick does not fit, which is why the
+  // callee must answer before doing its work rather than after.
+  assert.ok(ownTick + wait + ownTick > budgetMs(),
+    "this is the arithmetic that killed the chain; it must stay visibly impossible");
+});

@@ -23,17 +23,39 @@ async function run(req: NextRequest) {
   }
 
   const started = Date.now();
+
+  // A hop answers at once and does its work afterwards.
+  //
+  // Only a hop that presents the live chain id continues the chain, so an external pinger
+  // never starts one by accident. It used to be ticked like any other request and handed on
+  // in `after()`, which coupled two invocations end to end: the caller sat in `fetch`
+  // waiting out the callee's whole tick, on top of its own tick and its own wait. Measured,
+  // that is 11s + 43s + 11s against a 60s budget. It survived five hops in the live test and
+  // then died on the one that sent a reminder, because sending made the tick heavier, the
+  // caller was killed mid-fetch, and the callee went down with the dropped connection before
+  // it could hand on -- the chain breaking exactly when there was finally work to do.
+  //
+  // Answering first uncouples them. The caller's fetch returns in milliseconds, and this
+  // invocation keeps its full budget for its own tick and wait.
+  const chain = req.nextUrl.searchParams.get("chain");
+  if (chain) {
+    after(async () => {
+      try {
+        await warm();
+        await initSchema();
+        await tick(new Date());
+      } finally {
+        // Hand on even if the tick threw: one failed tick must not end the clock.
+        await runHop(chain, Date.now() - started);
+      }
+    });
+    return NextResponse.json({ ok: true, chained: true });
+  }
+
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
     const { sends, summaries, polled, inbox, outage } = await tick(new Date());
-
-    // Keep the chain going, after the response has gone out. Only a hop that presents the
-    // live chain id continues it, so an external pinger never starts one by accident.
-    // The hop waits inside this same invocation, so it is told how much of the budget the
-    // tick has already spent.
-    const chain = req.nextUrl.searchParams.get("chain");
-    if (chain) after(() => runHop(chain, Date.now() - started));
 
     return NextResponse.json({
       ok: true,

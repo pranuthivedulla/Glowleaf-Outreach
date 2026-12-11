@@ -376,6 +376,36 @@ how to tell whether a `REMINDER_MINUTES` left behind in the host is quietly over
 code. Both are still overridable: widen them for a human reviewer who might reply hours
 later.
 
+## The self-clock, and the live test that broke it (11 Dec 2026)
+
+An upload starts a chain: the app calls itself every 45 seconds for three hours, on Vercel,
+needing no laptop and no GitHub. That is what covers a roster uploaded at 2am.
+
+Tested live for the first time on 11 December, one creator, no reply, every pinger's work
+distinguishable because an external pinger calls `/api/check` *without* a chain id and so can
+never move `chain_hops`. The run itself was correct end to end:
+
+```
+13:14:55  invite
+13:20:15  reminder      (+5.3 min, against a 5-minute window)
+13:35:22  NO_RESPONSE, summary sent   (+20.4 min, against a 20-minute window)
+```
+
+Exactly one reminder, then silence, then the summary. But `chain_hops` went 1, 2, 3, 4, 5 and
+then stopped at 13:20 -- the GitHub pinger carried the last fifteen minutes, not the chain.
+
+The cause was a hop waiting on the next hop. `runHop` ticked, slept, then sat in `fetch`
+until the callee had finished its *entire* tick: 11s + 43s + 11s against a 60-second budget.
+It held for five hops and broke on the one that sent the reminder, because sending made the
+far-end tick heavier, the caller was killed mid-fetch, and the callee died with the dropped
+connection before it could hand on. The clock broke at the exact moment it finally had work
+to do, which is the worst possible failure shape and invisible without the hop counter.
+
+Fixed by answering first: a request carrying a chain id returns `{ok:true, chained:true}`
+immediately and does the tick and the hand-on in `after()`. The caller's fetch now returns in
+milliseconds, so each invocation only has to cover its own tick and its own wait. The hand-on
+is in a `finally`, so a tick that throws does not end the clock.
+
 ## The pinger: `workflow_dispatch`, not `schedule`
 
 `.github/workflows/pinger.yml` is the external clock, and it exists because of a narrow
