@@ -347,6 +347,30 @@ Three fixes, all in this commit:
 `tests/ticker.test.ts` covers the first and third directly, including the case that would
 have closed a live negotiation and the one that would have skipped the reminder.
 
+### The pinger: `workflow_dispatch`, not `schedule`
+
+`.github/workflows/pinger.yml` is the external clock, and it exists because of a narrow
+observation: `schedule` has never fired on this repository, but `workflow_dispatch` has
+worked every single time. So rather than a cron that is dropped, it is **one long-running
+job that loops** — ping `/api/check`, sleep 60 seconds, repeat, for five hours. A public
+repository gets unlimited Actions minutes and GitHub's ceiling on a single job is six
+hours, which is where the 340-minute cap comes from.
+
+Press **Run workflow** before the roster is uploaded. Inputs are `minutes` (default 300)
+and `interval` (default 60), both clamped. `concurrency` keeps two pingers from overlapping.
+
+It was tested before being relied on, against a local stub: idle ticks stay silent, a tick
+that does something logs what it sent, a summary being sent is called out, a wrong secret
+and an unreachable host both fail the job with `::error::` rather than passing quietly, and
+missing secrets stop it at the first step. `scripts/tick-summary.py` renders each line and
+is deliberately incapable of failing the loop — unreadable JSON prints nothing and exits 0.
+It is Python rather than `jq` for one reason: `jq` is not installed locally, so that line
+could not have been tested here before the graded run depended on it.
+
+For genuinely unattended operation beyond a five-hour window, an external pinger service
+(cron-job.org, UptimeRobot) hitting the same URL with the same header is still the answer.
+The three layers — chain, dispatched pinger, external service — fail independently.
+
 ## Email: Gmail, not a domain
 
 Resend cannot email anyone but the account owner until a domain is verified, and this

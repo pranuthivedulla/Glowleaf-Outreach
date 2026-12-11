@@ -1,0 +1,108 @@
+name: outreach pinger
+
+# A clock you can actually rely on for a graded window.
+#
+# `check.yml` has a */5 cron on it and that cron has never fired — not once, on a public
+# repo, over ten days. GitHub documents scheduled runs as best effort and on free runners
+# they are routinely dropped entirely. `workflow_dispatch`, on the other hand, has worked
+# every time it has been used.
+#
+# So this is the same call as check.yml, driven by a single long-running job instead of by a
+# schedule: press Run workflow once, and it pings /api/check every 60 seconds for five
+# hours. Public repositories get unlimited Actions minutes, and GitHub's ceiling on one job
+# is six hours, which is where the cap below comes from.
+#
+# Start it BEFORE the roster is uploaded. It is the difference between a run that answers
+# replies within the minute and one that sits untouched, which is what happened on 11 Dec.
+#
+# Repository secrets needed (already set): APP_URL, CHECK_ENDPOINT_SECRET.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to keep ticking, in minutes (max 340)"
+        required: false
+        default: "300"
+      interval:
+        description: "Seconds between ticks"
+        required: false
+        default: "60"
+
+# Never two pingers at once. A tick is safe to run twice — every send is claimed in the
+# database first — but two loops would double the Actions minutes for no benefit.
+concurrency:
+  group: outreach-pinger
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    # Must exceed the longest permitted loop, or the job is killed mid-run.
+    timeout-minutes: 350
+    steps:
+      # Needed only for scripts/tick-summary.py, which keeps the log readable.
+      - uses: actions/checkout@v4
+
+      - name: Ping the check endpoint on a loop
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CHECK_SECRET: ${{ secrets.CHECK_ENDPOINT_SECRET }}
+          MINUTES: ${{ inputs.minutes }}
+          INTERVAL: ${{ inputs.interval }}
+        run: |
+          set -u
+          if [ -z "${APP_URL:-}" ] || [ -z "${CHECK_SECRET:-}" ]; then
+            echo "::error::APP_URL and CHECK_ENDPOINT_SECRET must both be set as repository secrets."
+            exit 1
+          fi
+
+          minutes=${MINUTES:-300}
+          interval=${INTERVAL:-60}
+          case "$minutes" in ''|*[!0-9]*) minutes=300 ;; esac
+          case "$interval" in ''|*[!0-9]*) interval=60 ;; esac
+          [ "$minutes" -gt 340 ] && minutes=340
+          [ "$minutes" -lt 1 ] && minutes=1
+          [ "$interval" -lt 20 ] && interval=20
+
+          echo "Ticking ${APP_URL%/}/api/check every ${interval}s for ${minutes} minutes."
+          end=$(( $(date +%s) + minutes * 60 ))
+          n=0; ok=0; bad=0
+
+          while [ "$(date +%s)" -lt "$end" ]; do
+            n=$(( n + 1 ))
+            # Truncate first: curl leaves the previous response in place when it fails, and
+            # printing that alongside a failure says the opposite of what happened.
+            : > /tmp/tick.json
+            # On failure curl already prints 000 via -w, so the fallback assigns rather
+            # than echoes — appending would give a nonsense code like "000000".
+            code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 120 \
+              -X POST "${APP_URL%/}/api/check" \
+              -H "x-check-secret: ${CHECK_SECRET}") || code="000"
+
+            if [ "$code" = "200" ]; then
+              ok=$(( ok + 1 ))
+              # Only say something when the tick actually did something, so a five-hour log
+              # is readable and the interesting lines are not buried in heartbeats.
+              summary=$(python3 scripts/tick-summary.py /tmp/tick.json 2>/dev/null || echo "")
+              if [ -n "$summary" ]; then
+                echo "tick $n  $(date -u +%H:%M:%SZ)  $summary"
+              fi
+            else
+              bad=$(( bad + 1 ))
+              echo "tick $n  $(date -u +%H:%M:%SZ)  HTTP $code"
+              head -c 300 /tmp/tick.json 2>/dev/null || true
+              echo
+            fi
+
+            # Do not overshoot the window with a final sleep.
+            [ "$(( $(date +%s) + interval ))" -ge "$end" ] && break
+            sleep "$interval"
+          done
+
+          echo "Done. $n ticks, $ok ok, $bad failed."
+          # A pinger that never reached the app is a failure worth seeing in the run list.
+          if [ "$ok" -eq 0 ]; then
+            echo "::error::No tick succeeded."
+            exit 1
+          fi
