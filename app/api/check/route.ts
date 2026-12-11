@@ -3,7 +3,7 @@ import { checkCheckSecret } from "@/lib/auth";
 import { initSchema, warm } from "@/lib/db";
 import { tick } from "@/lib/engine";
 import { timers, timersAreCustom } from "@/lib/config";
-import { chainReadiness, chainStatus, runHop } from "@/lib/ticker";
+import { chainReadiness, chainStatus, QUIET_ACK, runHop } from "@/lib/ticker";
 
 export const runtime = "nodejs";
 // Covers the tick, and then the hop: the continuation waits out CHAIN_HOP_SECONDS inside
@@ -52,18 +52,32 @@ async function run(req: NextRequest) {
     return NextResponse.json({ ok: true, chained: true });
   }
 
+  // A pinger needs to know the tick was accepted, nothing more. The full body names creator
+  // email addresses and what was sent to them, and a third-party cron service keeps response
+  // bodies in its own logs where neither of us can see or delete them -- so when the caller is
+  // one of those, it gets an acknowledgement and no data.
+  //
+  // It gets it before the tick, not after. cron-job.org gives up at 30s and ticks have been
+  // measured at 9-19s, with one run already timed out; enough of those can get the job
+  // switched off. The price is that a tick which fails afterwards still showed 200 to the
+  // caller, so it is logged here and /summary is where to look.
+  if (req.nextUrl.searchParams.get("quiet")) {
+    after(async () => {
+      try {
+        await warm();
+        await initSchema();
+        await tick(new Date());
+      } catch (e) {
+        console.error("quiet tick failed", e);
+      }
+    });
+    return NextResponse.json(QUIET_ACK);
+  }
+
   try {
     await warm(); // Neon free tier sleeps when idle
     await initSchema();
     const { sends, summaries, polled, inbox, outage } = await tick(new Date());
-
-    // A pinger needs to know the tick happened, nothing more. The full body names creator
-    // email addresses and what was sent to them, and a third-party cron service keeps
-    // response bodies in its own logs where neither of us can see or delete them -- so when
-    // the caller is one of those, it gets an acknowledgement and no data.
-    if (req.nextUrl.searchParams.get("quiet")) {
-      return NextResponse.json({ ok: true, ticked: true, ms: Date.now() - started });
-    }
 
     return NextResponse.json({
       ok: true,

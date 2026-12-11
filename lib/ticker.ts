@@ -317,3 +317,6 @@ export async function runHop(chainId: string, elapsedMs = 0): Promise<void> {
     await mark("hand-on-failed", String(e).slice(0, 200));
   }
 }
+
+/** The whole body an outside cron service gets back: no creator data, ever. */
+export const QUIET_ACK = { ok: true, queued: true } as const;

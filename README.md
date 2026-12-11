@@ -423,9 +423,11 @@ third party the check secret and keeping whatever comes back in logs neither of 
 
 Two things keep that cost small:
 
-- **`?quiet=1`** answers `{ok, ticked, ms}` and nothing else. The full body names creator
-  email addresses, who was written to and what was sent; a cron service has no use for any
-  of it and no business storing it.
+- **`?quiet=1`** answers `{ok, queued}` and nothing else, then ticks. The full body names
+  creator email addresses, who was written to and what was sent; a cron service has no use
+  for any of it and no business storing it. Answering first is because cron-job.org gives up
+  at 30s and ticks have measured 9-19s, with one timeout on its first run. So a 200 in its
+  history means the tick was accepted, not that it worked: check `/summary` for that.
 - **The secret goes in the `x-check-secret` header, never the query string.** The endpoint
   accepts `?secret=` too, and it should not be used here: URLs end up in request logs,
   referrers and error reports in a way headers do not.
