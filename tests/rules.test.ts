@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyReply, applyTimers, BRIEF_TIMERS, guardFee, openInvitation } from "../lib/rules.ts";
+import { applyReply, applyTimers, BRIEF_TIMERS, guardFee, labelInContext, openInvitation } from "../lib/rules.ts";
 import { newState, type Creator, type InviteState } from "../lib/types.ts";
 
 const creator: Creator = {
@@ -331,4 +331,25 @@ test("a condition outranks the fee matching, whatever number comes with it", () 
     assert.equal(o.state.status, "ESCALATED", `amount ${amount}`);
     assert.equal(o.quoted_fee, null, "and no fee is quoted back");
   }
+});
+
+test("a bare yes to a proposal or counter accepts it, even after one clarification", () => {
+  const clarified = applyReply(invited(), creator, "UNCLEAR", null).state;
+  const proposed = applyReply(clarified, creator, "ASK_AMOUNT", 14000).state;
+  for (const said of ["yes", "Yes, confirmed.", "ok", "Okay, that works!", "haan theek hai", "sure, thanks"]) {
+    assert.equal(labelInContext(proposed, said, "UNCLEAR"), "YES", said);
+  }
+  const o = applyReply(proposed, creator, labelInContext(proposed, "yes", "UNCLEAR"), null);
+  assert.equal(o.state.status, "CONFIRMED");
+  assert.equal(o.state.fee_agreed, 14000);
+  assert.deepEqual(o.send, ["confirm"]);
+});
+
+test("only a whole, bare agreement to a fee on the table is upgraded", () => {
+  const proposed = applyReply(invited(), creator, "ASK_AMOUNT", 14000).state;
+  for (const said of ["yes but only one reel", "Yes. Tell me more", "thanks", "ok?", "theek hai nahi", "not ok", ""]) {
+    assert.equal(labelInContext(proposed, said, "UNCLEAR"), "UNCLEAR", said);
+  }
+  assert.equal(labelInContext(invited(), "yes", "UNCLEAR"), "UNCLEAR", "an invitation is not a proposal");
+  assert.equal(labelInContext(proposed, "yes", "CONDITIONS"), "CONDITIONS", "only UNCLEAR is revisited");
 });

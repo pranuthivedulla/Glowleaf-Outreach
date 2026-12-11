@@ -9,9 +9,7 @@ import {
 import { provider, send } from "./email";
 import { inboxQuery, listIncoming } from "./gmail";
 import { labelReply } from "./label";
-import {
-  applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome,
-} from "./rules";
+import { applyReply, applyTimers, dispositionFor, openInvitation, unreadableReply, type Outcome, labelInContext } from "./rules";
 import { timers } from "./config";
 import { clockCredits, recordTick, type Outage } from "./ticker";
 import { addressOf, inviteIdFromSubject } from "./webhook";
@@ -173,7 +171,7 @@ export async function handleReply(
   const outcome =
     disposition.kind === "escalate"
       ? unreadableReply(stateOf(row), disposition.reason)
-      : applyReply(stateOf(row), creator, label, amount);
+      : applyReply(stateOf(row), creator, labelInContext(stateOf(row), written, label), amount);
 
   await sql()`
     INSERT INTO replies (invite_id, raw_body, label, fee_requested, decision, provider_id, simulated, attempts, message_id)
@@ -321,7 +319,7 @@ export async function processPendingReplies(now: Date): Promise<SendLog[]> {
     const outcome =
       disposition.kind === "escalate"
         ? unreadableReply(state, disposition.reason)
-        : applyReply(state, creator, label, amount);
+        : applyReply(state, creator, labelInContext(state, written, label), amount);
 
     await sql()`
       UPDATE replies SET pending = false, attempts = ${attempts},

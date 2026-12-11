@@ -182,6 +182,26 @@ export function applyReply(
 }
 
 /**
+ * The whole reply is an agreement and nothing else: "yes", "ok", "haan theek hai".
+ * Anything added -- "yes but", "yes, tell me more" -- fails the match and stays with the labeller.
+ */
+const AGREE =
+  "yes|yeah|yep|yup|ya|ok|okay|sure|confirm|confirmed|agreed|deal|done|haan|haanji|theek hai|thik hai|(?:that |this |it )?works(?: for me)?|sounds good|go ahead";
+// Courtesy may follow an agreement but is not one on its own.
+const BARE_YES = new RegExp(`^(?:${AGREE})(?:[\\s,.!]+(?:${AGREE}|please|thanks|thank you|ji))*[\\s,.!]*$`, "i");
+
+/**
+ * A bare "yes" or "ok" to an invitation agrees to nothing in particular, so the labeller calls
+ * it UNCLEAR. The same word answering "shall we confirm Rs 9,500?" is an acceptance of that
+ * fee, and the labeller cannot know the difference: it is never told what we last sent.
+ * Found live on 11 Dec 2026, when a "yes" to a proposal closed the creator as DECLINED.
+ */
+export function labelInContext(state: InviteState, written: string, label: Label): Label {
+  const asked = state.status === "AWAITING_CONFIRMATION" || state.status === "COUNTERED";
+  return asked && label === "UNCLEAR" && BARE_YES.test(written.trim()) ? "YES" : label;
+}
+
+/**
  * What to do when the labeller fails.
  *
  * `UNCLEAR` means two different things and they must not be treated alike. One is a
