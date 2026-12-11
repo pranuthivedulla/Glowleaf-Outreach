@@ -376,35 +376,44 @@ how to tell whether a `REMINDER_MINUTES` left behind in the host is quietly over
 code. Both are still overridable: widen them for a human reviewer who might reply hours
 later.
 
-## The self-clock, and the live test that broke it (11 Dec 2026)
+## The self-clock stops after ~4 minutes, and that is the host's decision
 
-An upload starts a chain: the app calls itself every 45 seconds for three hours, on Vercel,
-needing no laptop and no GitHub. That is what covers a roster uploaded at 2am.
+An upload starts a chain: the app calls itself every 45 seconds, intending to carry the run
+for three hours with no laptop and no GitHub. **It does not. It stops after about five hops,
+roughly four minutes, every time.**
 
-Tested live for the first time on 11 December, one creator, no reply, every pinger's work
-distinguishable because an external pinger calls `/api/check` *without* a chain id and so can
-never move `chain_hops`. The run itself was correct end to end:
+Three live tests on 11 December, all stalling at hop 5. The first two produced two wrong
+theories -- a budget overrun, then a hop waiting out the next hop's tick -- and a fix for the
+second that changed nothing. The hop counter could say a hop finished but never which step
+the next one died on, so each test bought another guess.
+
+Instrumenting every step answered it on the first try:
 
 ```
-13:14:55  invite
-13:20:15  reminder      (+5.3 min, against a 5-minute window)
-13:35:22  NO_RESPONSE, summary sent   (+20.4 min, against a 20-minute window)
+hop 4:  sleeping   (tick took 7550ms, waiting 45000ms)
+hop 5:  handed-on  (HTTP 508)
 ```
 
-Exactly one reminder, then silence, then the summary. But `chain_hops` went 1, 2, 3, 4, 5 and
-then stopped at 13:20 -- the GitHub pinger carried the last fifteen minutes, not the chain.
+**508 Loop Detected.** Vercel blocks a deployment that keeps calling its own URL. It is a
+deliberate guard against runaway recursion, not a fault in this code, and not something to
+work around -- evading a host's abuse protection is not a fix. No amount of budget tuning was
+ever going to help, which is the lesson: two theories and a deploy cost more than one
+measurement.
 
-The cause was a hop waiting on the next hop. `runHop` ticked, slept, then sat in `fetch`
-until the callee had finished its *entire* tick: 11s + 43s + 11s against a 60-second budget.
-It held for five hops and broke on the one that sent the reminder, because sending made the
-far-end tick heavier, the caller was killed mid-fetch, and the callee died with the dropped
-connection before it could hand on. The clock broke at the exact moment it finally had work
-to do, which is the worst possible failure shape and invisible without the hop counter.
+What this means in practice:
 
-Fixed by answering first: a request carrying a chain id returns `{ok:true, chained:true}`
-immediately and does the tick and the hand-on in `after()`. The caller's fetch now returns in
-milliseconds, so each invocation only has to cover its own tick and its own wait. The hand-on
-is in a `finally`, so a tick that throws does not end the clock.
+- **An external pinger is required**, not optional. GitHub Actions `workflow_dispatch` gives
+  five hours a click; a cron service would give more, at the cost of handing a third party
+  the check secret and whatever the responses log.
+- **The four minutes are still worth having.** The grader's replies arrive 39 to 130 seconds
+  after the invitations, measured from their own run, so the chain alone answers every reply
+  -- confirmations, counters, escalations, declines. What it cannot reach is the reminder at
+  five minutes, the cutoff, and the summary.
+- A 508 now ends the chain cleanly and says so, instead of leaving `chain_id` set and the
+  status claiming a clock that is dead.
+
+Runs completed correctly in all three tests, because the pinger covered what the chain could
+not: invite, exactly one reminder at +5.3 min, NO_RESPONSE and summary at +20.4 min.
 
 ## The pinger: `workflow_dispatch`, not `schedule`
 

@@ -299,9 +299,21 @@ export async function runHop(chainId: string, elapsedMs = 0): Promise<void> {
       method: "POST",
       headers: { "x-check-secret": secret },
     });
-    await mark("handed-on", `HTTP ${r.status}`);
+    if (r.ok) {
+      await mark("handed-on", `HTTP ${r.status}`);
+      return;
+    }
+    // 508 Loop Detected is the expected end, not a fault. Vercel blocks a deployment that
+    // keeps calling its own URL, which it does after about five hops -- a deliberate guard
+    // against runaway recursion, and not something to work around. Measured on 11 Dec: hops
+    // 1 to 4 returned 200, hop 5 returned 508, three runs in a row.
+    const why = r.status === 508
+      ? "the host stopped the self-call (508 loop detected) -- an external pinger is needed from here"
+      : `hand-on refused HTTP ${r.status}`;
+    await endChain(chainId);
+    await mark("ended", why);
   } catch (e) {
-    // The chain stops here. The lease expires on its own.
+    await endChain(chainId);
     await mark("hand-on-failed", String(e).slice(0, 200));
   }
 }
